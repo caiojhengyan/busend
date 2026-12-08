@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>停駛公車路線誌</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+/* Layout: slim top bar; left column = route list / route detail; right = map. Stacks (map on top) on phones. */
+:root{
+  --bg:#eef1f4; --panel:#ffffff; --ink:#16202b; --mute:#5d6b7a; --line:#d9dfe6;
+  --accent:#1f5fa6; --accent-ink:#ffffff; --soft:#e6eef8; --stop:#c23b2e;
+  --f-ui:"Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-num:"Barlow Condensed","Noto Sans TC",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f151c; --panel:#18212b; --ink:#e8edf2; --mute:#97a4b2; --line:#2b3744;
+  --accent:#6fa8e6; --accent-ink:#0f151c; --soft:#1f2d3d; --stop:#ef7b6e; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.55 var(--f-ui);display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:auto;min-width:0}
+.brand h1{margin:0;font-size:18px;letter-spacing:.04em}
+.brand small{color:var(--mute);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 12px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--stop);border-color:var(--stop)}
+.btn:disabled{opacity:.5;cursor:default}
+.app{flex:1;min-height:0;display:grid;grid-template-columns:400px minmax(0,1fr)}
+.panel{background:var(--panel);border-right:1px solid var(--line);overflow:auto;min-width:0;display:flex;flex-direction:column}
+.mapwrap{position:relative;min-width:0;min-height:0}
+#map{position:absolute;inset:0;background:var(--soft)}
+.tools{position:sticky;top:0;background:var(--panel);padding:12px 16px;border-bottom:1px solid var(--line);display:grid;gap:8px;z-index:2}
+.tools .row{display:flex;gap:8px}
+input[type=text],input[type=search],input[type=date],input[type=password],input[type=number],select,textarea{width:100%;min-width:0;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+textarea{resize:vertical;min-height:84px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.count{color:var(--mute);font-size:12px}
+.list{list-style:none;margin:0;padding:0}
+.card{display:grid;grid-template-columns:68px 1fr;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 16px}
+.card:hover{background:var(--soft)}
+.num{font:700 26px/1 var(--f-num);letter-spacing:.02em;color:var(--accent);word-break:break-all}
+.card .t{font-weight:500}
+.card .m{color:var(--mute);font-size:12.5px}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--mute);border-radius:3px;color:var(--mute);margin-left:6px}
+.detail{padding:14px 16px 24px;display:grid;gap:12px}
+.dhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dhead .num{font-size:44px}
+.stamp{font-weight:700;letter-spacing:.2em;color:var(--stop);border:2px solid var(--stop);border-radius:4px;padding:1px 8px;transform:rotate(-4deg)}
+.detail h2{margin:0;font-size:17px}
+dl{display:grid;grid-template-columns:5.5em 1fr;gap:4px 12px;margin:0}
+dt{color:var(--mute)} dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.stops{list-style:none;margin:0;padding:0;counter-reset:s}
+.stops li{counter-increment:s}
+.stops button{display:grid;grid-template-columns:2.2em 1fr;width:100%;text-align:left;border:0;background:transparent;padding:5px 6px;border-radius:4px;position:relative}
+.stops button::before{content:counter(s);font:600 15px/1.6 var(--f-num);color:var(--mute)}
+.stops button:hover,.stops button.on{background:var(--soft)}
+.stops li:first-child button,.stops li:last-child button{font-weight:700}
+.empty{padding:28px 16px;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:6px;z-index:9999;max-width:90vw}
+dialog{width:min(720px,calc(100vw - 24px));max-height:92dvh;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font-size:16px}
+.tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{border:0;background:transparent;padding:6px 12px;border-bottom:2px solid transparent;color:var(--mute)}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:700}
+.dbody{padding:16px;display:grid;gap:12px;overflow:auto;max-height:calc(92dvh - 120px)}
+.dbody label{display:grid;gap:4px;font-size:12.5px;color:var(--mute)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hint{color:var(--mute);font-size:12.5px;margin:0}
+.pick{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.pick label{display:flex;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--line);color:var(--ink);font-size:13px}
+.pick label:last-child{border:0}
+.pick input{width:auto}
+.log{font-size:12.5px;color:var(--mute);min-height:1.5em;white-space:pre-wrap}
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:42dvh minmax(0,1fr)}
+  .mapwrap{order:-1}
+  .panel{border-right:0;border-top:1px solid var(--line)}
+  .g2{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><h1>停駛公車路線誌</h1><small>已停駛路線的站序與路線檔案</small></div>
+  <div class="seg" role="group" aria-label="底圖">
+    <button id="b-osm" aria-pressed="true">OpenStreetMap</button>
+    <button id="b-google" aria-pressed="false">Google 地圖</button>
+  </div>
+  <button class="btn primary" id="open-admin">資料管理</button>
+</header>
+
+<main class="app">
+  <section class="panel" id="panel" aria-label="路線"></section>
+  <div class="mapwrap"><div id="map"></div></div>
+</main>
+
+<dialog id="admin" aria-labelledby="admin-title">
+  <div class="dh"><h3 id="admin-title">資料管理</h3><button class="btn" id="close-admin">關閉</button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="tdx">從 TDX 加入</button>
+    <button role="tab" data-tab="diff">比對停駛</button>
+    <button role="tab" data-tab="manual">手動新增</button>
+    <button role="tab" data-tab="data">匯入／匯出／設定</button>
+  </div>
+
+  <div class="dbody" data-pane="tdx">
+    <p class="hint">TDX 只提供現行路線。請在路線停駛前或停駛後仍查得到時，將它存檔到本站。</p>
+    <div class="g2">
+      <label>Client ID<input type="text" id="tdx-id" autocomplete="off"></label>
+      <label>Client Secret<input type="password" id="tdx-secret" autocomplete="off"></label>
+    </div>
+    <p class="hint">金鑰只存在這個瀏覽器，不會上傳。公用電腦請用完後清除。</p>
+    <div class="g2">
+      <label>縣市<select id="tdx-city"></select></label>
+      <label>停駛日期（寫入所選路線）<input type="date" id="tdx-date"></label>
+    </div>
+    <div class="row" style="display:flex;gap:8px">
+      <button class="btn primary" id="tdx-load">載入路線清單</button>
+      <input type="search" id="tdx-q" placeholder="篩選路線名稱或起訖站">
+    </div>
+    <div class="pick" id="tdx-list" hidden></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn primary" id="tdx-add" disabled>存檔所選路線（含站序與路線）</button>
+    </div>
+    <div class="log" id="tdx-log"></div>
+  </div>
+
+  <div class="dbody" data-pane="diff" hidden>
+    <p class="hint">先為縣市建立基準快照。日後再比對，消失的路線會列為停駛候選。</p>
+    <label>縣市<select id="diff-city"></select></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="diff-snap">建立基準快照</button>
+      <button class="btn primary" id="diff-run">與目前比對</button>
+    </div>
+    <div class="log" id="diff-info"></div>
+    <div class="pick" id="diff-list" hidden></div>
+    <button class="btn primary" id="diff-add" disabled>將所選加入停駛紀錄</button>
+    <p class="hint">以比對加入的路線只有路線資訊，沒有站序，停駛日期記為偵測當天，可再編輯。</p>
+  </div>
+
+  <form class="dbody" data-pane="manual" id="mform" hidden>
+    <input type="hidden" id="m-id">
+    <div class="g2">
+      <label>路線名稱 *<input type="text" id="m-num" required></label>
+      <label>縣市／類型<select id="m-city"></select></label>
+      <label>業者<input type="text" id="m-op"></label>
+      <label>停駛日期<input type="date" id="m-end"></label>
+      <label>起點站<input type="text" id="m-from"></label>
+      <label>迄點站<input type="text" id="m-to"></label>
+    </div>
+    <label>停駛原因<input type="text" id="m-reason"></label>
+    <label>備註<textarea id="m-note" style="min-height:56px;font-family:inherit"></textarea></label>
+    <label>去程站序（每行：站名,緯度,經度）<textarea id="m-s0" placeholder="忠孝復興,25.0418,121.5435"></textarea></label>
+    <label>返程站序（可留空）<textarea id="m-s1"></textarea></label>
+    <div style="display:flex;gap:8px">
+      <button type="submit" class="btn primary">儲存</button>
+      <button type="button" class="btn danger" id="m-del" hidden>刪除此紀錄</button>
+      <button type="button" class="btn" id="m-reset">清空表單</button>
+    </div>
+  </form>
+
+  <div class="dbody" data-pane="data" hidden>
+    <label>Google Maps API Key（選用 Google 底圖時需要）<input type="text" id="g-key" autocomplete="off" placeholder="AIza..."></label>
+    <p class="hint">請在 Google Cloud 啟用 Maps JavaScript API，並限制金鑰只能用於你的網域。</p>
+    <hr style="width:100%;border:0;border-top:1px solid var(--line)">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn primary" id="x-export">匯出 routes.json</button>
+      <label class="btn" style="display:inline-block;cursor:pointer">匯入檔案<input type="file" id="x-file" accept="application/json,.json" hidden></label>
+    </div>
+    <p class="hint">要讓所有訪客看到資料：匯出 routes.json，放到網站的 data/routes.json 後重新部署。你在這個瀏覽器的編修會疊加在其上。</p>
+    <label>或貼上 JSON<textarea id="x-paste"></textarea></label>
+    <div style="display:flex;gap:8px"><button class="btn" id="x-import">匯入貼上內容</button><button class="btn danger" id="x-clear">清除本機資料</button></div>
+    <div class="log" id="x-log"></div>
+  </div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+"use strict";
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{toast("瀏覽器無法儲存資料");return false}},
+  del(k){try{localStorage.removeItem(k)}catch{}}
+};
+let toastT;
+function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";t.setAttribute("role","status");document.body.appendChild(t)}t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3500)}
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+
+const CITIES=[["Taipei","臺北市"],["NewTaipei","新北市"],["Taoyuan","桃園市"],["Taichung","臺中市"],["Tainan","臺南市"],["Kaohsiung","高雄市"],["Keelung","基隆市"],["Hsinchu","新竹市"],["HsinchuCounty","新竹縣"],["MiaoliCounty","苗栗縣"],["ChanghuaCounty","彰化縣"],["NantouCounty","南投縣"],["YunlinCounty","雲林縣"],["Chiayi","嘉義市"],["ChiayiCounty","嘉義縣"],["PingtungCounty","屏東縣"],["YilanCounty","宜蘭縣"],["HualienCounty","花蓮縣"],["TaitungCounty","臺東縣"],["KinmenCounty","金門縣"],["PenghuCounty","澎湖縣"],["LienchiangCounty","連江縣"],["InterCity","公路客運"]];
+const cityName=c=>(CITIES.find(x=>x[0]===c)||[,c||"未分類"])[1];
+for(const id of ["tdx-city","diff-city","m-city"]) $("#"+id).innerHTML=CITIES.map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
+
+/* ---------- data ---------- */
+const SAMPLE=[{id:"sample:99",sample:true,num:"範例99",city:"Taipei",operator:"（範例資料）",from:"忠孝復興",to:"後山埤",endDate:"",reason:"這是示範用紀錄，加入真實資料後會自動隱藏。",note:"",source:"sample",dirs:[{name:"去程",shape:[],stops:[
+ {name:"忠孝復興",lat:25.0418,lon:121.5435},{name:"忠孝敦化",lat:25.0415,lon:121.5510},{name:"國父紀念館",lat:25.0413,lon:121.5578},{name:"市政府",lat:25.0411,lon:121.5654},{name:"永春",lat:25.0407,lon:121.5758},{name:"後山埤",lat:25.0446,lon:121.5826}]}]}];
+let remote=[];
+let local=store.get("dbus.local",{routes:[],hidden:[]});
+let settings=Object.assign({base:"osm",gkey:"",tdxId:"",tdxSecret:""},store.get("dbus.settings",{}));
+const saveLocal=()=>store.set("dbus.local",local);
+const saveSettings=()=>store.set("dbus.settings",settings);
+function allRoutes(){
+  const m=new Map(remote.map(r=>[r.id,r]));
+  local.routes.forEach(r=>m.set(r.id,r));
+  local.hidden.forEach(id=>m.delete(id));
+  const a=[...m.values()];
+  return a.length?a:SAMPLE;
+}
+const getRoute=id=>allRoutes().find(r=>r.id===id);
+function upsert(r){const i=local.routes.findIndex(x=>x.id===r.id);if(i>=0)local.routes[i]=r;else local.routes.push(r);local.hidden=local.hidden.filter(x=>x!==r.id)}
+function removeRoute(id){local.routes=local.routes.filter(r=>r.id!==id);if(remote.some(r=>r.id===id)&&!local.hidden.includes(id))local.hidden.push(id)}
+
+/* ---------- map adapters (same interface for OSM and Google) ---------- */
+const Maps={
+  osm:{
+    init(el){
+      if(typeof L==="undefined")return Promise.reject(new Error("Leaflet 載入失敗"));
+      this.map=L.map(el).setView([23.7,121],8);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(this.map);
+      this.g=L.layerGroup().addTo(this.map);this.mk=[];
+      setTimeout(()=>this.map.invalidateSize(),50);
+      return Promise.resolve();
+    },
+    clear(){this.g.clearLayers();this.mk=[]},
+    line(p,o){const l=L.polyline(p,{color:o.color,weight:o.weight,opacity:o.opacity}).addTo(this.g);if(o.onClick)l.on("click",o.onClick)},
+    stop(p,o){const m=L.circleMarker(p,{radius:o.terminal?8:5,color:o.terminal?cssv("--stop"):cssv("--accent"),fillColor:"#fff",fillOpacity:1,weight:3}).bindTooltip(o.label).addTo(this.g);m.on("click",o.onClick);this.mk.push(m)},
+    fit(p){if(p.length)this.map.fitBounds(p,{padding:[30,30],maxZoom:16})},
+    pan(p){this.map.flyTo(p,Math.max(this.map.getZoom(),16),{duration:.6})},
+    tip(i){this.mk[i]&&this.mk[i].openTooltip()},
+    resize(){this.map&&this.map.invalidateSize()},
+    destroy(){if(this.map){this.map.remove();this.map=null}}
+  },
+  google:{
+    load(){
+      if(window.google&&google.maps)return Promise.resolve();
+      return new Promise((res,rej)=>{
+        window.gm_authFailure=()=>{toast("Google 金鑰驗證失敗，已改回 OpenStreetMap");setBase("osm")};
+        window.__gmReady=res;
+        const s=document.createElement("script");
+        s.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(settings.gkey)+"&callback=__gmReady&loading=async";
+        s.onerror=()=>rej(new Error("Google 地圖載入失敗"));
+        document.head.appendChild(s);
+      });
+    },
+    async init(el){
+      await this.load();
+      this.map=new google.maps.Map(el,{center:{lat:23.7,lng:121},zoom:8,streetViewControl:false,mapTypeControl:true});
+      this.o=[];this.mk=[];
+    },
+    clear(){this.o.forEach(x=>x.setMap(null));this.o=[];this.mk=[]},
+    line(p,o){const l=new google.maps.Polyline({path:p.map(([a,b])=>({lat:a,lng:b})),strokeColor:o.color,strokeOpacity:o.opacity,strokeWeight:o.weight,map:this.map});if(o.onClick)l.addListener("click",o.onClick);this.o.push(l)},
+    stop(p,o){const m=new google.maps.Marker({position:{lat:p[0],lng:p[1]},map:this.map,title:o.label,icon:{path:google.maps.SymbolPath.CIRCLE,scale:o.terminal?8:5,fillColor:"#fff",fillOpacity:1,strokeColor:o.terminal?cssv("--stop"):cssv("--accent"),strokeWeight:3}});m.addListener("click",o.onClick);this.o.push(m);this.mk.push({m,label:o.label})},
+    fit(p){if(!p.length)return;const b=new google.maps.LatLngBounds();p.forEach(([a,c])=>b.extend({lat:a,lng:c}));this.map.fitBounds(b,40)},
+    pan(p){this.map.panTo({lat:p[0],lng:p[1]});if(this.map.getZoom()<16)this.map.setZoom(16)},
+    tip(i){const x=this.mk[i];if(!x)return;if(!this.iw)this.iw=new google.maps.InfoWindow();this.iw.setContent(esc(x.label));this.iw.open({map:this.map,anchor:x.m})},
+    resize(){},
+    destroy(){if(this.iw)this.iw.close();this.map=null;$("#map").innerHTML=""}
+  }
+};
+let cur=null,mapReady=false;
+async function setBase(b){
+  if(b==="google"&&!settings.gkey){toast("請先填入 Google Maps API Key");openAdmin("data");$("#g-key").focus();b="osm"}
+  if(cur){try{Maps[cur].destroy()}catch{}}
+  cur=b;mapReady=false;settings.base=b;saveSettings();
+  $("#b-osm").setAttribute("aria-pressed",b==="osm");$("#b-google").setAttribute("aria-pressed",b==="google");
+  try{await Maps[b].init($("#map"));mapReady=true;drawMap()}
+  catch(e){toast(e.message);if(b!=="osm")setBase("osm")}
+}
+
+/* ---------- list / detail ---------- */
+const state={sel:null,dir:0,q:"",city:"",sort:"date"};
+function filtered(){
+  const q=state.q.trim().toLowerCase();
+  let a=allRoutes().filter(r=>(!state.city||r.city===state.city)&&(!q||[r.num,r.from,r.to,r.operator,r.reason].join(" ").toLowerCase().includes(q)||(r.dirs||[]).some(d=>(d.stops||[]).some(s=>s.name.toLowerCase().includes(q)))));
+  a.sort(state.sort==="num"?(x,y)=>String(x.num).localeCompare(String(y.num),"zh-Hant",{numeric:true}):(x,y)=>(y.endDate||"").localeCompare(x.endDate||"")||String(x.num).localeCompare(String(y.num),"zh-Hant",{numeric:true}));
+  return a;
+}
+function renderPanel(){
+  const p=$("#panel");
+  if(state.sel&&getRoute(state.sel)){renderDetail(p,getRoute(state.sel));return}
+  state.sel=null;
+  const cities=[...new Set(allRoutes().map(r=>r.city))];
+  const a=filtered();
+  p.innerHTML=`<div class="tools">
+    <input type="search" id="q" placeholder="搜尋路線、站名、業者" value="${esc(state.q)}" aria-label="搜尋">
+    <div class="row">
+      <select id="f-city" aria-label="縣市"><option value="">全部縣市</option>${cities.map(c=>`<option value="${esc(c)}"${c===state.city?" selected":""}>${esc(cityName(c))}</option>`).join("")}</select>
+      <select id="f-sort" aria-label="排序"><option value="date"${state.sort==="date"?" selected":""}>依停駛日</option><option value="num"${state.sort==="num"?" selected":""}>依路線號碼</option></select>
+    </div>
+    <div class="count">共 ${a.length} 條已停駛路線</div></div>
+    ${a.length?`<ul class="list">${a.map(r=>`<li><button class="card" data-id="${esc(r.id)}"><span class="num">${esc(r.num)}</span><span><div class="t">${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}${r.sample?'<span class="tag">範例</span>':""}</div><div class="m">${esc(cityName(r.city))}${r.operator?" · "+esc(r.operator):""} · ${r.endDate?esc(r.endDate)+" 停駛":"停駛日不詳"}</div></span></button></li>`).join("")}</ul>`:'<div class="empty">沒有符合的路線。</div>'}`;
+  const q=$("#q");
+  q.oninput=()=>{state.q=q.value;const pos=q.selectionStart;renderPanel();const n=$("#q");n.focus();n.setSelectionRange(pos,pos);drawMap()};
+  $("#f-city").onchange=e=>{state.city=e.target.value;renderPanel();drawMap()};
+  $("#f-sort").onchange=e=>{state.sort=e.target.value;renderPanel()};
+  $$(".card").forEach(b=>b.onclick=()=>select(b.dataset.id));
+}
+function dirsWithData(r){return (r.dirs||[]).map((d,i)=>({d,i})).filter(x=>x.d&&((x.d.stops||[]).length||(x.d.shape||[]).length))}
+function renderDetail(p,r){
+  const ds=dirsWithData(r);
+  if(!ds.some(x=>x.i===state.dir))state.dir=ds.length?ds[0].i:0;
+  const d=(r.dirs||[])[state.dir]||{stops:[]};
+  const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
+  p.innerHTML=`<div class="detail">
+    <div><button class="btn" id="back">← 返回清單</button></div>
+    <div class="dhead"><span class="num">${esc(r.num)}</span><span class="stamp">已停駛</span></div>
+    <h2>${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}</h2>
+    <dl>${row("停駛日期",r.endDate||"不詳")}${row("縣市",cityName(r.city))}${row("業者",r.operator)}${row("原因",r.reason)}${row("備註",r.note)}${row("資料來源",r.source==="tdx"?"TDX"+(r.capturedAt?"（"+r.capturedAt.slice(0,10)+" 擷取）":""):r.source==="diff"?"TDX 快照比對":r.sample?"範例":"手動建立")}</dl>
+    ${r.sample?"":'<div><button class="btn" id="edit">編輯</button></div>'}
+    ${ds.length>1?`<div class="seg" role="group" aria-label="方向">${ds.map(x=>`<button data-dir="${x.i}" aria-pressed="${x.i===state.dir}">${esc(x.d.name||(x.i?"返程":"去程"))}</button>`).join("")}</div>`:""}
+    ${(d.stops||[]).length?`<ol class="stops">${d.stops.map((s,i)=>`<li><button data-i="${i}">${esc(s.name)}</button></li>`).join("")}</ol>`:'<p class="hint">這條路線沒有站序資料。</p>'}
+  </div>`;
+  $("#back").onclick=()=>select(null);
+  const e=$("#edit");if(e)e.onclick=()=>openAdmin("manual",r);
+  $$("[data-dir]").forEach(b=>b.onclick=()=>{state.dir=+b.dataset.dir;renderPanel();drawMap()});
+  $$(".stops button").forEach(b=>b.onclick=()=>focusStop(+b.dataset.i));
+}
+function select(id){
+  state.sel=id;state.dir=0;
+  history.replaceState(null,"",id?"#"+encodeURIComponent(id):location.pathname+location.search);
+  renderPanel();drawMap();
+  $("#panel").scrollTop=0;
+}
+function focusStop(i){
+  const r=getRoute(state.sel);if(!r)return;const s=r.dirs[state.dir].stops[i];if(!s)return;
+  $$(".stops button").forEach((b,k)=>b.classList.toggle("on",k===i));
+  const b=$$(".stops button")[i];if(b)b.scrollIntoView({block:"nearest"});
+  if(mapReady){Maps[cur].pan([s.lat,s.lon]);Maps[cur].tip(i)}
+}
+function drawMap(){
+  if(!mapReady)return;const M=Maps[cur];M.clear();
+  const r=state.sel&&getRoute(state.sel);
+  if(!r){
+    const pts=[];
+    filtered().forEach(x=>{const ds=dirsWithData(x);if(!ds.length)return;const d=ds[0].d;const p=(d.shape&&d.shape.length>1)?d.shape:(d.stops||[]).map(s=>[s.lat,s.lon]);if(p.length>1){M.line(p,{color:cssv("--accent"),weight:3,opacity:.45,onClick:()=>select(x.id)});pts.push(...p)}});
+    M.fit(pts);return;
+  }
+  const d=(r.dirs||[])[state.dir]||{stops:[],shape:[]};
+  const sp=(d.stops||[]).map(s=>[s.lat,s.lon]);
+  const path=(d.shape&&d.shape.length>1)?d.shape:sp;
+  if(path.length>1)M.line(path,{color:cssv("--accent"),weight:5,opacity:.9});
+  (d.stops||[]).forEach((s,i)=>M.stop([s.lat,s.lon],{label:(i+1)+". "+s.name,terminal:i===0||i===d.stops.length-1,onClick:()=>focusStop(i)}));
+  M.fit(path.length?path:sp);
+}
+
+/* ---------- TDX ---------- */
+const TDX_BASE="https://tdx.transportdata.tw/api/basic",TDX_TOKEN="https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token";
+let tok={v:"",exp:0};
+async function tdxToken(){
+  if(!settings.tdxId||!settings.tdxSecret)throw new Error("請先填入 Client ID 與 Client Secret");
+  if(tok.v&&Date.now()<tok.exp)return tok.v;
+  let r;try{r=await fetch(TDX_TOKEN,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",client_id:settings.tdxId,client_secret:settings.tdxSecret})})}
+  catch{throw new Error("無法連線到 TDX（網路或 CORS 限制）")}
+  if(!r.ok)throw new Error("取得 Token 失敗（"+r.status+"），請檢查金鑰");
+  const j=await r.json();tok={v:j.access_token,exp:Date.now()+(j.expires_in-60)*1000};return tok.v;
+}
+async function tdx(path){
+  const t=await tdxToken();let r;
+  try{r=await fetch(TDX_BASE+path,{headers:{authorization:"Bearer "+t}})}catch{throw new Error("無法連線到 TDX（網路或 CORS 限制）")}
+  if(r.status===429)throw new Error("TDX 請求過於頻繁（429），請稍後再試");
+  if(!r.ok)throw new Error("TDX 回應錯誤 "+r.status);
+  return r.json();
+}
+const rp=(kind,city,name)=>city==="InterCity"?`/v2/Bus/${kind}/InterCity/${encodeURIComponent(name)}?$format=JSON`:`/v2/Bus/${kind}/City/${city}/${encodeURIComponent(name)}?$format=JSON`;
+const rlist=city=>city==="InterCity"?"/v2/Bus/Route/InterCity?$format=JSON":`/v2/Bus/Route/City/${city}?$format=JSON`;
+const zh=o=>(o&&(o.Zh_tw||o.En))||"";
+function parseWkt(w){const m=/\(([^()]+)\)/.exec(w||"");if(!m)return[];return m[1].split(",").map(s=>s.trim().split(/\s+/).map(Number)).filter(a=>a.length>=2&&isFinite(a[0])&&isFinite(a[1])).map(a=>[a[1],a[0]])}
+async function buildRecord(city,r,endDate){
+  const name=zh(r.RouteName);
+  const [sor,shp]=await Promise.all([tdx(rp("StopOfRoute",city,name)),tdx(rp("Shape",city,name)).catch(()=>[])]);
+  const dirs=[{name:"去程",stops:[],shape:[]},{name:"返程",stops:[],shape:[]}];
+  const mine=x=>!x.RouteUID||x.RouteUID===r.RouteUID;
+  sor.filter(mine).forEach(x=>{const d=dirs[x.Direction];if(!d)return;const st=(x.Stops||[]).filter(s=>s.StopPosition).map(s=>({name:zh(s.StopName),lat:s.StopPosition.PositionLat,lon:s.StopPosition.PositionLon,seq:s.StopSequence})).sort((a,b)=>a.seq-b.seq);if(st.length>d.stops.length)d.stops=st});
+  shp.filter(mine).forEach(x=>{const d=dirs[x.Direction];if(!d)return;const g=parseWkt(x.Geometry);if(g.length>d.shape.length)d.shape=g});
+  return{id:city+":"+(r.RouteUID||name),num:name,city,operator:(r.Operators||[]).map(o=>zh(o.OperatorName)).filter(Boolean).join("、"),from:r.DepartureStopNameZh||"",to:r.DestinationStopNameZh||"",endDate:endDate||"",reason:"",note:"",source:"tdx",capturedAt:new Date().toISOString(),dirs:dirs.filter(d=>d.stops.length||d.shape.length)};
+}
+let tdxRoutes=[];
+function pickList(el,items,render){el.hidden=false;el.innerHTML=items.length?items.map((x,i)=>`<label><input type="checkbox" data-k="${i}"> ${render(x)}</label>`).join(""):'<div class="empty">沒有項目。</div>'}
+const checked=el=>[...el.querySelectorAll("input:checked")].map(i=>+i.dataset.k);
+
+$("#tdx-load").onclick=async()=>{
+  settings.tdxId=$("#tdx-id").value.trim();settings.tdxSecret=$("#tdx-secret").value.trim();saveSettings();tok={v:"",exp:0};
+  const log=$("#tdx-log");log.textContent="載入中…";
+  try{tdxRoutes=await tdx(rlist($("#tdx-city").value));log.textContent="已載入 "+tdxRoutes.length+" 條現行路線";renderTdxList()}
+  catch(e){log.textContent=e.message}
+};
+function renderTdxList(){
+  const q=$("#tdx-q").value.trim().toLowerCase();
+  const items=tdxRoutes.filter(r=>!q||(zh(r.RouteName)+(r.DepartureStopNameZh||"")+(r.DestinationStopNameZh||"")).toLowerCase().includes(q)).slice(0,200);
+  pickList($("#tdx-list"),items,r=>`<b>${esc(zh(r.RouteName))}</b> ${esc(r.DepartureStopNameZh||"")} ⇄ ${esc(r.DestinationStopNameZh||"")}`);
+  $("#tdx-list").dataset.items=JSON.stringify(items.map(r=>r.RouteUID||zh(r.RouteName)));
+  $("#tdx-list")._items=items;$("#tdx-add").disabled=!items.length;
+}
+$("#tdx-q").oninput=()=>{if(tdxRoutes.length)renderTdxList()};
+$("#tdx-add").onclick=async()=>{
+  const list=$("#tdx-list"),ids=checked(list),log=$("#tdx-log"),city=$("#tdx-city").value;
+  if(!ids.length){log.textContent="請先勾選路線";return}
+  $("#tdx-add").disabled=true;let ok=0;
+  for(const k of ids){const r=list._items[k];log.textContent=`存檔中 ${ok+1}/${ids.length}：${zh(r.RouteName)}`;
+    try{upsert(await buildRecord(city,r,$("#tdx-date").value));ok++}catch(e){log.textContent="失敗："+e.message;break}}
+  saveLocal();$("#tdx-add").disabled=false;
+  if(ok){log.textContent="已存檔 "+ok+" 條路線";toast("已加入 "+ok+" 條路線");renderPanel();drawMap()}
+};
+
+/* snapshot diff */
+const snapKey=c=>"dbus.snap."+c;
+$("#diff-snap").onclick=async()=>{
+  const city=$("#diff-city").value,info=$("#diff-info");info.textContent="載入中…";
+  try{const rs=await tdx(rlist(city));
+    store.set(snapKey(city),{at:new Date().toISOString(),routes:rs.map(r=>({uid:r.RouteUID||zh(r.RouteName),num:zh(r.RouteName),from:r.DepartureStopNameZh||"",to:r.DestinationStopNameZh||"",op:(r.Operators||[]).map(o=>zh(o.OperatorName)).join("、"),raw:r}))});
+    info.textContent="已記錄 "+rs.length+" 條路線的基準快照（"+today()+"）"}
+  catch(e){info.textContent=e.message}
+};
+let diffItems=[];
+$("#diff-run").onclick=async()=>{
+  const city=$("#diff-city").value,info=$("#diff-info"),snap=store.get(snapKey(city),null);
+  if(!snap){info.textContent="這個縣市還沒有基準快照";return}
+  info.textContent="比對中…";
+  try{const now=await tdx(rlist(city));const set=new Set(now.map(r=>r.RouteUID||zh(r.RouteName)));
+    diffItems=snap.routes.filter(r=>!set.has(r.uid));
+    info.textContent=`基準 ${snap.at.slice(0,10)}：${snap.routes.length} 條；目前 ${now.length} 條；消失 ${diffItems.length} 條`;
+    pickList($("#diff-list"),diffItems,r=>`<b>${esc(r.num)}</b> ${esc(r.from)} ⇄ ${esc(r.to)}`);
+    $("#diff-add").disabled=!diffItems.length}
+  catch(e){info.textContent=e.message}
+};
+$("#diff-add").onclick=()=>{
+  const city=$("#diff-city").value,ids=checked($("#diff-list"));
+  if(!ids.length){toast("請先勾選路線");return}
+  ids.forEach(k=>{const r=diffItems[k];upsert({id:city+":"+r.uid,num:r.num,city,operator:r.op,from:r.from,to:r.to,endDate:today(),reason:"",note:"由 TDX 快照比對偵測，停駛日為偵測日。",source:"diff",capturedAt:new Date().toISOString(),dirs:[]})});
+  saveLocal();toast("已加入 "+ids.length+" 條路線");renderPanel();drawMap();
+};
+
+/* manual form */
+const parseStops=t=>t.split(/\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const a=l.split(/[,，\t]/).map(s=>s.trim());return{name:a[0],lat:parseFloat(a[1]),lon:parseFloat(a[2])}}).filter(s=>s.name&&isFinite(s.lat)&&isFinite(s.lon));
+const stopsText=d=>((d&&d.stops)||[]).map(s=>`${s.name},${s.lat},${s.lon}`).join("\n");
+function fillForm(r){
+  r=r||{};$("#m-id").value=r.id||"";$("#m-num").value=r.num||"";$("#m-city").value=r.city||"Taipei";$("#m-op").value=r.operator||"";$("#m-end").value=r.endDate||"";
+  $("#m-from").value=r.from||"";$("#m-to").value=r.to||"";$("#m-reason").value=r.reason||"";$("#m-note").value=r.note||"";
+  $("#m-s0").value=stopsText((r.dirs||[])[0]);$("#m-s1").value=stopsText((r.dirs||[])[1]);$("#m-del").hidden=!r.id;
+}
+$("#m-reset").onclick=()=>fillForm();
+$("#mform").onsubmit=e=>{
+  e.preventDefault();
+  const old=$("#m-id").value&&getRoute($("#m-id").value)||{};
+  const city=$("#m-city").value,num=$("#m-num").value.trim();
+  const s0=parseStops($("#m-s0").value),s1=parseStops($("#m-s1").value);
+  const dirs=[];
+  const keep=i=>(old.dirs&&old.dirs[i]&&stopsText(old.dirs[i])===$("#m-s"+i).value.trim())?old.dirs[i].shape||[]:[];
+  if(s0.length||(old.dirs&&old.dirs[0]&&old.dirs[0].shape))dirs[0]={name:"去程",stops:s0,shape:keep(0)};
+  if(s1.length||(old.dirs&&old.dirs[1]&&old.dirs[1].shape&&old.dirs[1].shape.length))dirs[1]={name:"返程",stops:s1,shape:keep(1)};
+  for(let i=0;i<dirs.length;i++)if(!dirs[i])dirs[i]={name:i?"返程":"去程",stops:[],shape:[]};
+  upsert(Object.assign({},old,{id:old.id||city+":"+num+":"+Date.now().toString(36),num,city,operator:$("#m-op").value.trim(),from:$("#m-from").value.trim(),to:$("#m-to").value.trim(),endDate:$("#m-end").value,reason:$("#m-reason").value.trim(),note:$("#m-note").value.trim(),source:old.source||"manual",dirs}));
+  saveLocal();toast("已儲存");$("#admin").close();renderPanel();drawMap();
+};
+$("#m-del").onclick=()=>{
+  const b=$("#m-del");
+  if(!b.dataset.arm){b.dataset.arm=1;b.textContent="再按一次確認刪除";setTimeout(()=>{delete b.dataset.arm;b.textContent="刪除此紀錄"},3000);return}
+  delete b.dataset.arm;b.textContent="刪除此紀錄";
+  removeRoute($("#m-id").value);saveLocal();$("#admin").close();select(null);toast("已刪除");
+};
+
+/* import / export / settings */
+function normalize(a){return(Array.isArray(a)?a:a&&a.routes||[]).filter(r=>r&&r.id&&r.num).map(r=>({...r,dirs:Array.isArray(r.dirs)?r.dirs:[]}))}
+function doImport(text){
+  const log=$("#x-log");
+  try{const rs=normalize(JSON.parse(text));if(!rs.length){log.textContent="找不到可匯入的路線（每筆需要 id 與 num）";return}
+    rs.forEach(upsert);saveLocal();log.textContent="已匯入 "+rs.length+" 條路線";renderPanel();drawMap()}
+  catch{log.textContent="JSON 格式錯誤"}
+}
+$("#x-import").onclick=()=>doImport($("#x-paste").value);
+$("#x-file").onchange=async e=>{const f=e.target.files[0];if(f)doImport(await f.text());e.target.value=""};
+$("#x-export").onclick=()=>{
+  const data=allRoutes().filter(r=>!r.sample);
+  if(!data.length){$("#x-log").textContent="目前沒有可匯出的資料";return}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="routes.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $("#x-log").textContent="已匯出 "+data.length+" 條路線";
+};
+$("#x-clear").onclick=()=>{
+  const b=$("#x-clear");
+  if(!b.dataset.arm){b.dataset.arm=1;b.textContent="再按一次確認清除";setTimeout(()=>{delete b.dataset.arm;b.textContent="清除本機資料"},3000);return}
+  delete b.dataset.arm;b.textContent="清除本機資料";
+  local={routes:[],hidden:[]};saveLocal();select(null);$("#x-log").textContent="已清除本機資料";
+};
+$("#g-key").onchange=()=>{settings.gkey=$("#g-key").value.trim();saveSettings()};
+
+/* ---------- dialog ---------- */
+const dlg=$("#admin");
+function tab(n){$$("[data-tab]").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===n));$$("[data-pane]").forEach(p=>p.hidden=p.dataset.pane!==n)}
+function openAdmin(n,rec){
+  $("#tdx-id").value=settings.tdxId;$("#tdx-secret").value=settings.tdxSecret;$("#g-key").value=settings.gkey;
+  if(n==="manual")fillForm(rec);
+  tab(n||"tdx");if(!dlg.open)dlg.showModal();
+}
+$$("[data-tab]").forEach(b=>b.onclick=()=>{if(b.dataset.tab==="manual"&&!$("#m-id").value)fillForm();tab(b.dataset.tab)});
+$("#open-admin").onclick=()=>openAdmin("tdx");
+$("#close-admin").onclick=()=>dlg.close();
+$("#b-osm").onclick=()=>setBase("osm");
+$("#b-google").onclick=()=>setBase("google");
+addEventListener("hashchange",()=>{const id=decodeURIComponent(location.hash.slice(1));if(id!==(state.sel||"")){state.sel=id&&getRoute(id)?id:null;state.dir=0;renderPanel();drawMap()}});
+addEventListener("resize",()=>{if(mapReady)Maps[cur].resize()});
+
+/* ---------- boot ---------- */
+(async function(){
+  try{const r=await fetch("data/routes.json",{cache:"no-cache"});if(r.ok)remote=normalize(await r.json())}catch{}
+  const id=decodeURIComponent(location.hash.slice(1));
+  if(id&&getRoute(id))state.sel=id;
+  renderPanel();
+  await setBase(settings.base==="google"&&settings.gkey?"google":"osm");
+})();
+</script>
+</body>
+</html>
