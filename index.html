@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>停駛公車路線誌</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+/* Layout: full-height list/detail column + map; a gear button floats at the top right and opens all settings. */
+:root{
+  --bg:#eef1f4; --panel:#ffffff; --ink:#16202b; --mute:#5d6b7a; --line:#d9dfe6;
+  --accent:#1f5fa6; --accent-ink:#ffffff; --soft:#e6eef8; --stop:#c23b2e;
+  --f-ui:"Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-num:"Barlow Condensed","Noto Sans TC",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f151c; --panel:#18212b; --ink:#e8edf2; --mute:#97a4b2; --line:#2b3744;
+  --accent:#6fa8e6; --accent-ink:#0f151c; --soft:#1f2d3d; --stop:#ef7b6e; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.55 var(--f-ui)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body:not(.owner) [data-owner]{display:none!important}
+.app{height:100%;display:grid;grid-template-columns:400px minmax(0,1fr)}
+.panel{background:var(--panel);border-right:1px solid var(--line);overflow:auto;min-width:0;min-height:0}
+.mapwrap{position:relative;min-width:0;min-height:0}
+#map{position:absolute;inset:0;background:var(--soft)}
+.gear{position:fixed;z-index:1200;top:max(12px,env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));width:42px;height:42px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.gear:hover{background:var(--soft)}
+.gear svg{width:22px;height:22px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 12px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--stop);border-color:var(--stop)}
+.btn:disabled{opacity:.5;cursor:default}
+.tools{position:sticky;top:0;background:var(--panel);padding:12px 16px;border-bottom:1px solid var(--line);display:grid;gap:8px;z-index:2}
+.tools h1{margin:0;font-size:18px;letter-spacing:.04em}
+.tools .row{display:flex;gap:8px}
+input[type=text],input[type=search],input[type=date],input[type=password],select,textarea{width:100%;min-width:0;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+textarea{resize:vertical;min-height:84px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.count{color:var(--mute);font-size:12px}
+.list{list-style:none;margin:0;padding:0}
+.card{display:grid;grid-template-columns:68px 1fr;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 16px}
+.card:hover{background:var(--soft)}
+.num{font:700 26px/1 var(--f-num);letter-spacing:.02em;color:var(--accent);word-break:break-all}
+.card .t{font-weight:500}
+.card .m{color:var(--mute);font-size:12.5px}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--mute);border-radius:3px;color:var(--mute);margin-left:6px}
+.detail{padding:14px 16px 24px;display:grid;gap:12px}
+.dhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dhead .num{font-size:44px}
+.stamp{font-weight:700;letter-spacing:.2em;color:var(--stop);border:2px solid var(--stop);border-radius:4px;padding:1px 8px;transform:rotate(-4deg)}
+.detail h2{margin:0;font-size:17px}
+.qe{display:grid;gap:8px;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.qe label{display:grid;gap:4px;font-size:12.5px;color:var(--mute)}
+.sec{margin:0 0 4px;font-size:13px;color:var(--mute);letter-spacing:.08em}
+dl{display:grid;grid-template-columns:5.5em 1fr;gap:4px 12px;margin:0}
+dt{color:var(--mute)} dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.fam{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:1px 10px;font-family:var(--f-num);font-size:16px;font-weight:600;color:var(--accent)}
+.tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line);display:grid;gap:8px}
+.tl li{display:grid;gap:0}
+.tl time{font:600 14px var(--f-num);color:var(--accent);letter-spacing:.04em}
+.stops{list-style:none;margin:0;padding:0;counter-reset:s}
+.stops li{counter-increment:s}
+.stops button{display:grid;grid-template-columns:2.2em 1fr;width:100%;text-align:left;border:0;background:transparent;padding:5px 6px;border-radius:4px}
+.stops button::before{content:counter(s);font:600 15px/1.6 var(--f-num);color:var(--mute)}
+.stops button:hover,.stops button.on{background:var(--soft)}
+.stops li:first-child button,.stops li:last-child button{font-weight:700}
+.empty{padding:28px 16px;color:var(--mute)}
+.hint{color:var(--mute);font-size:12.5px;margin:0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:6px;z-index:9999;max-width:90vw}
+/* map stop labels: plain text with a light halo, hollow ring marker */
+.leaflet-tooltip.stoplbl,.gm-lbl{background:transparent;border:0;box-shadow:none;padding:0;font:600 13px/1 var(--f-ui);color:#16202b;paint-order:stroke fill;-webkit-text-stroke:4px #fff;white-space:nowrap;pointer-events:none}
+.leaflet-tooltip.stoplbl::before{display:none}
+.stoplbl .sq,.gm-lbl .sq{font-family:var(--f-num);font-size:14px;color:#1f5fa6;margin-right:4px}
+.stoplbl.term,.gm-lbl.term{color:#a3281d;font-size:14px}
+.lbl-min .stoplbl:not(.term){display:none}
+.sat .gm-lbl{color:#fff;-webkit-text-stroke:4px #000}
+.sat .gm-lbl .sq{color:#ffd24a}
+.sat .gm-lbl.term{color:#ffb4a8}
+details{border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+details>summary{cursor:pointer;font-weight:500}
+details[open]>summary{margin-bottom:8px}
+.stickyf{position:sticky;bottom:-16px;background:var(--panel);padding:10px 0 4px;border-top:1px solid var(--line)}
+dialog{width:min(720px,calc(100vw - 24px));max-height:92dvh;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font-size:16px}
+.tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{border:0;background:transparent;padding:6px 12px;border-bottom:2px solid transparent;color:var(--mute)}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:700}
+.dbody{padding:16px;display:grid;gap:12px;overflow:auto;max-height:calc(92dvh - 120px);align-content:start}
+.dbody label{display:grid;gap:4px;font-size:12.5px;color:var(--mute)}
+label.inl{display:flex!important;gap:8px;align-items:center}
+label.inl input{width:auto}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pick{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.pick label{display:flex;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--line);color:var(--ink);font-size:13px}
+.pick label:last-child{border:0}
+.pick input{width:auto}
+.log{font-size:12.5px;color:var(--mute);min-height:1.5em;white-space:pre-wrap;overflow-wrap:anywhere}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:42dvh minmax(0,1fr)}
+  .mapwrap{order:-1}
+  .panel{border-right:0;border-top:1px solid var(--line)}
+  .g2{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<button class="gear" id="open-admin" aria-label="設定" title="設定">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+</button>
+
+<main class="app">
+  <section class="panel" id="panel" aria-label="路線"></section>
+  <div class="mapwrap"><div id="map"></div></div>
+</main>
+
+<dialog id="admin" aria-labelledby="admin-title">
+  <div class="dh"><h3 id="admin-title">設定</h3><button class="btn" id="close-admin">關閉</button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="base">地圖</button>
+    <button role="tab" data-tab="tdx">加入：從 TDX</button>
+    <button role="tab" data-tab="pc">加入：從我的電腦</button>
+  </div>
+
+  <div class="dbody" data-pane="base">
+    <div class="seg" role="group" aria-label="底圖" style="justify-self:start">
+      <button id="b-osm" aria-pressed="true">OpenStreetMap</button>
+      <button id="b-google" aria-pressed="false">Google 地圖</button>
+    </div>
+    <label>Google 地圖類型<select id="g-type">
+      <option value="roadmap">道路</option>
+      <option value="satellite">衛星</option>
+      <option value="hybrid">衛星＋道路地名</option>
+    </select></label>
+    <label>Google Maps API Key<input type="text" id="g-key" autocomplete="off" placeholder="AIza..."></label>
+    <p class="hint">請在 Google Cloud 啟用 Maps JavaScript API，並限制金鑰只能用於你的網域。切換 Google 後，也可用地圖左上角的按鈕改類型。</p>
+  </div>
+
+  <div class="dbody" data-pane="unlock" hidden>
+    <p class="hint" id="u-hint"></p>
+    <label><span id="u-label">編輯密碼</span><input type="password" id="u-pass" autocomplete="current-password"></label>
+    <div class="btns"><button class="btn primary" id="u-go">解鎖</button></div>
+  </div>
+
+  <div class="dbody" data-pane="tdx" hidden>
+    <p class="hint">TDX 只提供現行路線。請在路線仍查得到時存檔到本站。</p>
+    <div class="g2">
+      <label>Client ID<input type="text" id="tdx-id" autocomplete="off"></label>
+      <label>Client Secret<input type="password" id="tdx-secret" autocomplete="off"></label>
+    </div>
+    <p class="hint">金鑰只存在這個瀏覽器，不會上傳。</p>
+    <div class="g2">
+      <label>縣市<select id="tdx-city"></select></label>
+      <label>停駛日期（寫入所選路線，可留空）<input type="date" id="tdx-date"></label>
+    </div>
+    <div class="btns"><button class="btn primary" id="tdx-load">載入路線清單</button><input type="search" id="tdx-q" placeholder="篩選路線名稱或起訖站" style="flex:1;min-width:140px"></div>
+    <div class="pick" id="tdx-list" hidden></div>
+    <label class="inl"><input type="checkbox" id="tdx-sub" checked>連同支線一併加入（如選 9028 會一併加入 9028D）</label>
+    <div class="btns"><button class="btn primary" id="tdx-add" disabled>存檔所選路線（含站序與路線）</button></div>
+    <div class="log" id="tdx-log"></div>
+  </div>
+
+  <div class="dbody" data-pane="pc" hidden>
+    <p class="hint">匯入電腦裡的 routes.json（本站匯出的備份，或同格式檔案）。同一路線會被更新，其他資料不受影響。</p>
+    <div class="btns">
+      <label class="btn inl" style="cursor:pointer">選擇檔案匯入<input type="file" id="x-file" accept="application/json,.json" hidden></label>
+      <button class="btn" id="x-export">匯出備份 routes.json</button>
+      <button class="btn" id="x-new">手動新增一條路線</button>
+    </div>
+    <div class="log" id="x-log"></div>
+    <p class="hint">資料存在這個瀏覽器的 IndexedDB，更新網站程式不會清掉。要讓所有訪客看到資料，把匯出的 routes.json 放到網站的 data/routes.json 後重新部署。</p>
+    <details>
+      <summary>進階：全站編輯密碼</summary>
+      <div style="display:grid;gap:8px;margin-top:8px">
+        <label>輸入密碼，產生雜湊後貼進 index.html 的 OWNER_HASH，整個網站就只有你能解鎖編輯<input type="password" id="u-gen" autocomplete="new-password"></label>
+        <div class="btns"><button class="btn" id="u-hash">產生雜湊</button><button class="btn" id="u-lock">鎖定編輯</button></div>
+        <div class="log" id="u-hashout" style="user-select:all"></div>
+      </div>
+    </details>
+  </div>
+</dialog>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <div class="dh"><h3 id="editor-title">編輯路線</h3><button class="btn" id="close-editor" type="button">取消</button></div>
+  <form class="dbody" id="mform">
+    <input type="hidden" id="m-id">
+    <div class="g2">
+      <label>路線名稱 *<input type="text" id="m-num" required></label>
+      <label>縣市／類型<select id="m-city"></select></label>
+      <label>業者<input type="text" id="m-op"></label>
+      <label>停駛日期<input type="date" id="m-end"></label>
+      <label>起點站<input type="text" id="m-from"></label>
+      <label>迄點站<input type="text" id="m-to"></label>
+    </div>
+    <label>停駛原因<input type="text" id="m-reason"></label>
+    <label>備註<textarea id="m-note" style="min-height:56px;font-family:inherit"></textarea></label>
+    <label>大事記（每行：日期,內容，例如 2019-07-01,延駛至南港）<textarea id="m-ev"></textarea></label>
+    <details id="d0"><summary id="sm0">去程站點與座標</summary><label>每行：站名,緯度,經度<textarea id="m-s0" placeholder="忠孝復興,25.0418,121.5435"></textarea></label></details>
+    <details id="d1"><summary id="sm1">返程站點與座標</summary><label>每行：站名,緯度,經度<textarea id="m-s1"></textarea></label></details>
+    <div class="btns stickyf">
+      <button type="submit" class="btn primary">儲存</button>
+      <button type="button" class="btn danger" id="m-del" hidden>刪除此路線</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+"use strict";
+/* 可選：貼上 SHA-256 雜湊，整個網站就只有知道密碼的人能開啟編輯（在「設定 → 編輯登入」可產生）。 */
+const OWNER_HASH="";
+
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}
+};
+/* IndexedDB key-value store: holds route data (can exceed localStorage's ~5 MB) */
+const idb={
+  db:null,
+  open(){return this.db||(this.db=new Promise((res,rej)=>{const q=indexedDB.open("dbus",1);q.onupgradeneeded=()=>q.result.createObjectStore("kv");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}))},
+  async get(k){const d=await this.open();return new Promise((res,rej)=>{const r=d.transaction("kv").objectStore("kv").get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})},
+  async set(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+};
+let toastT;
+function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";t.setAttribute("role","status");document.body.appendChild(t)}t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3500)}
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+
+const CITIES=[["Taipei","臺北市"],["NewTaipei","新北市"],["Taoyuan","桃園市"],["Taichung","臺中市"],["Tainan","臺南市"],["Kaohsiung","高雄市"],["Keelung","基隆市"],["Hsinchu","新竹市"],["HsinchuCounty","新竹縣"],["MiaoliCounty","苗栗縣"],["ChanghuaCounty","彰化縣"],["NantouCounty","南投縣"],["YunlinCounty","雲林縣"],["Chiayi","嘉義市"],["ChiayiCounty","嘉義縣"],["PingtungCounty","屏東縣"],["YilanCounty","宜蘭縣"],["HualienCounty","花蓮縣"],["TaitungCounty","臺東縣"],["KinmenCounty","金門縣"],["PenghuCounty","澎湖縣"],["LienchiangCounty","連江縣"],["InterCity","公路客運"]];
+const cityName=c=>(CITIES.find(x=>x[0]===c)||[,c||"未分類"])[1];
+for(const id of ["tdx-city","m-city"]) $("#"+id).innerHTML=CITIES.map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
+
+/* ---------- data (never overwritten by new site versions) ---------- */
+const SAMPLE=[{id:"sample:99",sample:true,num:"範例99",city:"Taipei",operator:"（範例資料）",from:"忠孝復興",to:"後山埤",endDate:"",reason:"這是示範用紀錄，加入真實資料後會自動隱藏。",note:"",events:[{date:"2000-01-01",text:"示範大事記"}],source:"sample",dirs:[{name:"去程",shape:[],stops:[
+ {name:"忠孝復興",lat:25.0418,lon:121.5435},{name:"忠孝敦化",lat:25.0415,lon:121.5510},{name:"國父紀念館",lat:25.0413,lon:121.5578},{name:"市政府",lat:25.0411,lon:121.5654},{name:"永春",lat:25.0407,lon:121.5758},{name:"後山埤",lat:25.0446,lon:121.5826}]}]}];
+let remote=[];
+let local={v:2,routes:[],hidden:[]};
+let settings=Object.assign({base:"osm",gkey:"",tdxId:"",tdxSecret:"",pwHash:"",gtype:"roadmap"},store.get("dbus.settings",{}));
+const saveSettings=()=>store.set("dbus.settings",settings);
+let saveChain=Promise.resolve();
+function saveLocal(){
+  const snap=JSON.stringify(local);
+  saveChain=saveChain.then(async()=>{
+    try{
+      const prev=await idb.get("local");
+      if(prev)await idb.set("local.bak",prev);   // one-step rolling backup
+      await idb.set("local",JSON.parse(snap));
+    }catch(e){toast("資料儲存失敗：請匯出備份");}
+  });
+  return saveChain;
+}
+function allRoutes(){
+  const m=new Map(remote.map(r=>[r.id,r]));
+  local.routes.forEach(r=>m.set(r.id,r));
+  local.hidden.forEach(id=>m.delete(id));
+  const a=[...m.values()];
+  return a.length?a:SAMPLE;
+}
+const getRoute=id=>allRoutes().find(r=>r.id===id);
+function upsert(r){const i=local.routes.findIndex(x=>x.id===r.id);if(i>=0)local.routes[i]=r;else local.routes.push(r);local.hidden=local.hidden.filter(x=>x!==r.id)}
+/* re-importing from TDX keeps everything the owner wrote by hand */
+function keepOwn(rec){const old=getRoute(rec.id);if(!old||old.sample)return rec;return Object.assign({},rec,{endDate:rec.endDate||old.endDate||"",reason:old.reason||"",note:old.note||"",events:old.events||[]})}
+function removeRoute(id){local.routes=local.routes.filter(r=>r.id!==id);if(remote.some(r=>r.id===id)&&!local.hidden.includes(id))local.hidden.push(id)}
+const numRel=(a,b)=>a!==b&&((a.startsWith(b)&&!/^\d/.test(a.slice(b.length)))||(b.startsWith(a)&&!/^\d/.test(b.slice(a.length))));
+
+/* ---------- map adapters (same interface for OSM and Google) ---------- */
+const LABEL_ZOOM=14;
+const lblHtml=(i,name)=>`<span class="sq">${i+1}</span>${esc(name)}`;
+const Maps={
+  osm:{
+    init(el){
+      if(typeof L==="undefined")return Promise.reject(new Error("Leaflet 載入失敗"));
+      this.map=L.map(el).setView([23.7,121],8);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(this.map);
+      this.g=L.layerGroup().addTo(this.map);this.mk=[];
+      const upd=()=>el.classList.toggle("lbl-min",this.map.getZoom()<LABEL_ZOOM);
+      this.map.on("zoomend",upd);this.upd=upd;
+      setTimeout(()=>this.map.invalidateSize(),50);
+      return Promise.resolve();
+    },
+    clear(){this.g.clearLayers();this.mk=[]},
+    line(p,o){const l=L.polyline(p,{color:o.color,weight:o.weight,opacity:o.opacity}).addTo(this.g);if(o.onClick)l.on("click",o.onClick)},
+    stop(p,o){
+      const m=L.circleMarker(p,{radius:o.terminal?7:4,color:o.terminal?cssv("--stop"):cssv("--accent"),fillOpacity:0,weight:2.5}).addTo(this.g);
+      m.bindTooltip(lblHtml(o.i,o.name),{permanent:true,direction:"right",offset:[8,0],className:"stoplbl"+(o.terminal?" term":"")});
+      m.on("click",o.onClick);this.mk.push(m);
+    },
+    fit(p){if(p.length)this.map.fitBounds(p,{padding:[30,30],maxZoom:16});this.upd()},
+    pan(p){this.map.flyTo(p,Math.max(this.map.getZoom(),16),{duration:.6})},
+    hi(i){this.mk.forEach((m,k)=>m.setStyle({weight:k===i?5:2.5}))},
+    resize(){this.map&&this.map.invalidateSize()},
+    destroy(){if(this.map){this.map.remove();this.map=null}$("#map").classList.remove("lbl-min")}
+  },
+  google:{
+    load(){
+      if(window.google&&google.maps&&google.maps.Map)return Promise.resolve();
+      return new Promise((res,rej)=>{
+        window.gm_authFailure=()=>{toast("Google 金鑰驗證失敗，已改回 OpenStreetMap");setBase("osm")};
+        window.__gmReady=res;
+        const s=document.createElement("script");
+        s.src="https://maps.googleapis.com/maps/api/js?key="+encodeURIComponent(settings.gkey)+"&callback=__gmReady&loading=async";
+        s.onerror=()=>rej(new Error("Google 地圖載入失敗"));
+        document.head.appendChild(s);
+      });
+    },
+    async init(el){
+      await this.load();
+      if(!this.Lbl){
+        this.Lbl=class extends google.maps.OverlayView{
+          constructor(pos,html,term){super();this.pos=pos;this.html=html;this.term=term}
+          onAdd(){this.d=document.createElement("div");this.d.className="gm-lbl"+(this.term?" term":"");this.d.innerHTML=this.html;this.d.style.position="absolute";this.getPanes().overlayLayer.appendChild(this.d);this.show(this.on!==false)}
+          draw(){const p=this.getProjection()&&this.getProjection().fromLatLngToDivPixel(this.pos);if(p&&this.d){this.d.style.left=(p.x+10)+"px";this.d.style.top=(p.y-8)+"px"}}
+          onRemove(){this.d&&this.d.remove();this.d=null}
+          show(v){this.on=v;if(this.d)this.d.style.display=v?"":"none"}
+        };
+      }
+      this.map=new google.maps.Map(el,{center:{lat:23.7,lng:121},zoom:8,mapTypeId:settings.gtype||"roadmap",streetViewControl:false,fullscreenControl:false,mapTypeControl:true});
+      const sat=()=>{const t=this.map.getMapTypeId();el.classList.toggle("sat",t==="satellite"||t==="hybrid");if(t!==settings.gtype){settings.gtype=t;saveSettings();$("#g-type").value=t}};
+      this.map.addListener("maptypeid_changed",sat);sat();
+      this.o=[];this.mk=[];this.lb=[];
+      this.map.addListener("zoom_changed",()=>this.upd());
+    },
+    upd(){const z=this.map.getZoom();this.lb.forEach(l=>l.show(z>=LABEL_ZOOM||l.term))},
+    clear(){this.o.forEach(x=>x.setMap(null));this.lb.forEach(x=>x.setMap(null));this.o=[];this.mk=[];this.lb=[]},
+    line(p,o){const l=new google.maps.Polyline({path:p.map(([a,b])=>({lat:a,lng:b})),strokeColor:o.color,strokeOpacity:o.opacity,strokeWeight:o.weight,map:this.map});if(o.onClick)l.addListener("click",o.onClick);this.o.push(l)},
+    stop(p,o){
+      const col=o.terminal?cssv("--stop"):cssv("--accent");
+      const m=new google.maps.Marker({position:{lat:p[0],lng:p[1]},map:this.map,title:o.name,icon:{path:google.maps.SymbolPath.CIRCLE,scale:o.terminal?7:4,fillColor:"#fff",fillOpacity:.01,strokeColor:col,strokeWeight:2.5}});
+      m.addListener("click",o.onClick);this.o.push(m);this.mk.push({m,col,t:o.terminal});
+      const l=new this.Lbl(new google.maps.LatLng(p[0],p[1]),lblHtml(o.i,o.name),o.terminal);l.setMap(this.map);this.lb.push(l);
+    },
+    fit(p){if(p.length){const b=new google.maps.LatLngBounds();p.forEach(([a,c])=>b.extend({lat:a,lng:c}));this.map.fitBounds(b,40)}setTimeout(()=>this.map&&this.upd(),400)},
+    pan(p){this.map.panTo({lat:p[0],lng:p[1]});if(this.map.getZoom()<16)this.map.setZoom(16)},
+    hi(i){this.mk.forEach((x,k)=>x.m.setIcon({path:google.maps.SymbolPath.CIRCLE,scale:x.t?7:4,fillColor:"#fff",fillOpacity:.01,strokeColor:x.col,strokeWeight:k===i?5:2.5}))},
+    resize(){},
+    destroy(){this.map=null;$("#map").innerHTML="";$("#map").classList.remove("sat")}
+  }
+};
+let cur=null,mapReady=false;
+async function setBase(b){
+  if(b==="google"&&!settings.gkey){toast("請先填入 Google Maps API Key");openAdmin("base");$("#g-key").focus();b="osm"}
+  if(cur){try{Maps[cur].destroy()}catch{}}
+  cur=b;mapReady=false;settings.base=b;saveSettings();
+  $("#b-osm").setAttribute("aria-pressed",b==="osm");$("#b-google").setAttribute("aria-pressed",b==="google");
+  try{await Maps[b].init($("#map"));mapReady=true;drawMap()}
+  catch(e){toast(e.message);if(b!=="osm")setBase("osm")}
+}
+
+/* ---------- list / detail ---------- */
+const state={sel:null,dir:0,q:"",city:"",sort:"date"};
+const isOwner=()=>document.body.classList.contains("owner");
+function filtered(){
+  const q=state.q.trim().toLowerCase();
+  let a=allRoutes().filter(r=>(!state.city||r.city===state.city)&&(!q||[r.num,r.from,r.to,r.operator,r.reason].join(" ").toLowerCase().includes(q)||(r.dirs||[]).some(d=>(d.stops||[]).some(s=>s.name.toLowerCase().includes(q)))));
+  const nc=(x,y)=>String(x.num).localeCompare(String(y.num),"zh-Hant",{numeric:true});
+  a.sort(state.sort==="num"?nc:(x,y)=>(y.endDate||"").localeCompare(x.endDate||"")||nc(x,y));
+  return a;
+}
+function renderPanel(){
+  const p=$("#panel");
+  if(state.sel&&getRoute(state.sel)){renderDetail(p,getRoute(state.sel));return}
+  state.sel=null;
+  const cities=[...new Set(allRoutes().map(r=>r.city))];
+  const a=filtered();
+  p.innerHTML=`<div class="tools">
+    <h1>停駛公車路線誌</h1>
+    <input type="search" id="q" placeholder="搜尋路線、站名、業者" value="${esc(state.q)}" aria-label="搜尋">
+    <div class="row">
+      <select id="f-city" aria-label="縣市"><option value="">全部縣市</option>${cities.map(c=>`<option value="${esc(c)}"${c===state.city?" selected":""}>${esc(cityName(c))}</option>`).join("")}</select>
+      <select id="f-sort" aria-label="排序"><option value="date"${state.sort==="date"?" selected":""}>依停駛日</option><option value="num"${state.sort==="num"?" selected":""}>依路線號碼</option></select>
+    </div>
+    <div class="count">共 ${a.length} 條已停駛路線</div></div>
+    ${a.length?`<ul class="list">${a.map(r=>`<li><button class="card" data-id="${esc(r.id)}"><span class="num">${esc(r.num)}</span><span><div class="t">${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}${r.sample?'<span class="tag">範例</span>':""}</div><div class="m">${esc(cityName(r.city))}${r.operator?" · "+esc(r.operator):""} · ${r.endDate?esc(r.endDate)+" 停駛":"停駛日不詳"}</div></span></button></li>`).join("")}</ul>`:'<div class="empty">沒有符合的路線。</div>'}`;
+  const q=$("#q");
+  q.oninput=()=>{state.q=q.value;const pos=q.selectionStart;renderPanel();const n=$("#q");n.focus();n.setSelectionRange(pos,pos);drawMap()};
+  $("#f-city").onchange=e=>{state.city=e.target.value;renderPanel();drawMap()};
+  $("#f-sort").onchange=e=>{state.sort=e.target.value;renderPanel()};
+  $$(".card").forEach(b=>b.onclick=()=>select(b.dataset.id));
+}
+function dirsWithData(r){return (r.dirs||[]).map((d,i)=>({d,i})).filter(x=>x.d&&((x.d.stops||[]).length||(x.d.shape||[]).length))}
+function renderDetail(p,r){
+  const ds=dirsWithData(r);
+  if(!ds.some(x=>x.i===state.dir))state.dir=ds.length?ds[0].i:0;
+  const d=(r.dirs||[])[state.dir]||{stops:[]};
+  const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
+  const fam=allRoutes().filter(x=>x.id!==r.id&&x.city===r.city&&numRel(String(x.num),String(r.num)));
+  const evs=[...(r.events||[])].sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  p.innerHTML=`<div class="detail">
+    <div class="btns"><button class="btn" id="back">← 返回清單</button>${isOwner()&&!r.sample?'<button class="btn" id="edit">編輯</button><button class="btn danger" id="del">刪除</button>':""}</div>
+    <div class="dhead"><span class="num">${esc(r.num)}</span><span class="stamp">已停駛</span></div>
+    <h2>${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}</h2>
+    <dl>${row("停駛日期",r.endDate||"不詳")}${row("縣市",cityName(r.city))}${row("業者",r.operator)}${row("原因",r.reason)}${row("備註",r.note)}${row("資料來源",r.source==="tdx"?"TDX"+(r.capturedAt?"（"+r.capturedAt.slice(0,10)+" 擷取）":""):r.source==="diff"?"TDX 快照比對":r.sample?"範例":"手動建立")}</dl>
+    ${r.sample?"":isOwner()?`<div class="qe"><h3 class="sec">修改停駛資料</h3><label>停駛日期<input type="date" id="q-end" value="${esc(r.endDate||"")}"></label><label>停駛原因<input type="text" id="q-reason" value="${esc(r.reason||"")}"></label><div class="btns"><button class="btn primary" id="q-save">儲存</button></div></div>`:'<div><button class="btn" id="unlock-btn">解鎖後可修改停駛日期</button></div>'}
+    ${fam.length?`<div><h3 class="sec">相關支線</h3><div class="fam">${fam.map(x=>`<button class="chip" data-id="${esc(x.id)}">${esc(x.num)}</button>`).join("")}</div></div>`:""}
+    ${evs.length?`<div><h3 class="sec">大事記</h3><ul class="tl">${evs.map(e=>`<li><time>${esc(e.date||"")}</time><span>${esc(e.text)}</span></li>`).join("")}</ul></div>`:""}
+    ${ds.length>1?`<div class="seg" role="group" aria-label="方向" style="justify-self:start">${ds.map(x=>`<button data-dir="${x.i}" aria-pressed="${x.i===state.dir}">${esc(x.d.name||(x.i?"返程":"去程"))}</button>`).join("")}</div>`:""}
+    ${(d.stops||[]).length?`<ol class="stops">${d.stops.map((s,i)=>`<li><button data-i="${i}">${esc(s.name)}</button></li>`).join("")}</ol>`:'<p class="hint">這條路線沒有站序資料。</p>'}
+  </div>`;
+  $("#back").onclick=()=>select(null);
+  const e=$("#edit");if(e)e.onclick=()=>openEditor(r);
+  const qs=$("#q-save");if(qs)qs.onclick=()=>{upsert(Object.assign({},r,{endDate:$("#q-end").value,reason:$("#q-reason").value.trim()}));saveLocal();toast("已儲存");renderPanel()};
+  const ub=$("#unlock-btn");if(ub)ub.onclick=()=>openAdmin("tdx");
+  const dl=$("#del");if(dl)dl.onclick=()=>armBtn(dl,"刪除",()=>{removeRoute(r.id);saveLocal();select(null);toast("已刪除")});
+  $$(".chip").forEach(b=>b.onclick=()=>select(b.dataset.id));
+  $$("[data-dir]").forEach(b=>b.onclick=()=>{state.dir=+b.dataset.dir;renderPanel();drawMap()});
+  $$(".stops button").forEach(b=>b.onclick=()=>focusStop(+b.dataset.i));
+}
+function select(id){
+  state.sel=id;state.dir=0;
+  history.replaceState(null,"",id?"#"+encodeURIComponent(id):location.pathname+location.search);
+  renderPanel();drawMap();
+  $("#panel").scrollTop=0;
+}
+function focusStop(i){
+  const r=getRoute(state.sel);if(!r)return;const s=r.dirs[state.dir].stops[i];if(!s)return;
+  $$(".stops button").forEach((b,k)=>b.classList.toggle("on",k===i));
+  const b=$$(".stops button")[i];if(b)b.scrollIntoView({block:"nearest"});
+  if(mapReady){Maps[cur].pan([s.lat,s.lon]);Maps[cur].hi(i)}
+}
+function drawMap(){
+  if(!mapReady)return;const M=Maps[cur];M.clear();
+  const r=state.sel&&getRoute(state.sel);
+  if(!r){
+    const pts=[];
+    filtered().forEach(x=>{const ds=dirsWithData(x);if(!ds.length)return;const d=ds[0].d;const p=(d.shape&&d.shape.length>1)?d.shape:(d.stops||[]).map(s=>[s.lat,s.lon]);if(p.length>1){M.line(p,{color:cssv("--accent"),weight:3,opacity:.45,onClick:()=>select(x.id)});pts.push(...p)}});
+    M.fit(pts);return;
+  }
+  const d=(r.dirs||[])[state.dir]||{stops:[],shape:[]};
+  const sp=(d.stops||[]).map(s=>[s.lat,s.lon]);
+  const path=(d.shape&&d.shape.length>1)?d.shape:sp;
+  if(path.length>1)M.line(path,{color:cssv("--accent"),weight:5,opacity:.9});
+  (d.stops||[]).forEach((s,i)=>M.stop([s.lat,s.lon],{i,name:s.name,terminal:i===0||i===d.stops.length-1,onClick:()=>focusStop(i)}));
+  M.fit(path.length?path:sp);
+}
+
+/* ---------- TDX ---------- */
+const TDX_BASE="https://tdx.transportdata.tw/api/basic",TDX_TOKEN="https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token";
+let tok={v:"",exp:0};
+async function tdxToken(){
+  if(!settings.tdxId||!settings.tdxSecret)throw new Error("請先填入 Client ID 與 Client Secret");
+  if(tok.v&&Date.now()<tok.exp)return tok.v;
+  let r;try{r=await fetch(TDX_TOKEN,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",client_id:settings.tdxId,client_secret:settings.tdxSecret})})}
+  catch{throw new Error("無法連線到 TDX（網路或 CORS 限制）")}
+  if(!r.ok)throw new Error("取得 Token 失敗（"+r.status+"），請檢查金鑰");
+  const j=await r.json();tok={v:j.access_token,exp:Date.now()+(j.expires_in-60)*1000};return tok.v;
+}
+async function tdx(path){
+  const t=await tdxToken();let r;
+  try{r=await fetch(TDX_BASE+path,{headers:{authorization:"Bearer "+t}})}catch{throw new Error("無法連線到 TDX（網路或 CORS 限制）")}
+  if(r.status===429)throw new Error("TDX 請求過於頻繁（429），請稍後再試");
+  if(!r.ok)throw new Error("TDX 回應錯誤 "+r.status);
+  return r.json();
+}
+const rp=(kind,city,name)=>city==="InterCity"?`/v2/Bus/${kind}/InterCity/${encodeURIComponent(name)}?$format=JSON`:`/v2/Bus/${kind}/City/${city}/${encodeURIComponent(name)}?$format=JSON`;
+const rlist=city=>city==="InterCity"?"/v2/Bus/Route/InterCity?$format=JSON":`/v2/Bus/Route/City/${city}?$format=JSON`;
+const zh=o=>(o&&(o.Zh_tw||o.En))||"";
+const r5=n=>Math.round(n*1e5)/1e5;
+function parseWkt(w){const m=/\(([^()]+)\)/.exec(w||"");if(!m)return[];return m[1].split(",").map(s=>s.trim().split(/\s+/).map(Number)).filter(a=>a.length>=2&&isFinite(a[0])&&isFinite(a[1])).map(a=>[r5(a[1]),r5(a[0])])}
+/* one TDX route can hold several sub-routes (e.g. 9028 / 9028D): each becomes its own record */
+async function buildRecords(city,r,endDate){
+  const name=zh(r.RouteName);
+  const [sor,shp]=await Promise.all([tdx(rp("StopOfRoute",city,name)),tdx(rp("Shape",city,name)).catch(()=>[])]);
+  const groups=new Map();
+  const grp=k=>{if(!groups.has(k))groups.set(k,[{name:"去程",stops:[],shape:[]},{name:"返程",stops:[],shape:[]}]);return groups.get(k)};
+  const mine=x=>!x.RouteUID||x.RouteUID===r.RouteUID;
+  const gk=x=>zh(x.SubRouteName)||name;
+  sor.filter(mine).forEach(x=>{const d=grp(gk(x))[x.Direction];if(!d)return;const st=(x.Stops||[]).filter(s=>s.StopPosition).map(s=>({name:zh(s.StopName),lat:s.StopPosition.PositionLat,lon:s.StopPosition.PositionLon,seq:s.StopSequence})).sort((a,b)=>a.seq-b.seq);if(st.length>d.stops.length)d.stops=st});
+  shp.filter(mine).forEach(x=>{const d=grp(gk(x))[x.Direction];if(!d)return;const g=parseWkt(x.Geometry);if(g.length>d.shape.length)d.shape=g});
+  if(!groups.size)grp(name);
+  const uid=r.RouteUID||name,ops=(r.Operators||[]).map(o=>zh(o.OperatorName)).filter(Boolean).join("、");
+  return [...groups].map(([k,all])=>{
+    const dirs=all.filter(d=>d.stops.length||d.shape.length),st=dirs[0]&&dirs[0].stops;
+    return{id:k===name?city+":"+uid:city+":"+uid+":"+k,num:k,city,operator:ops,from:(st&&st.length?st[0].name:r.DepartureStopNameZh)||"",to:(st&&st.length?st[st.length-1].name:r.DestinationStopNameZh)||"",endDate:endDate||"",reason:"",note:"",events:[],source:"tdx",capturedAt:new Date().toISOString(),dirs};
+  });
+}
+let tdxRoutes=[];
+function pickList(el,items,render){el.hidden=false;el.innerHTML=items.length?items.map((x,i)=>`<label><input type="checkbox" data-k="${i}"> ${render(x)}</label>`).join(""):'<div class="empty">沒有項目。</div>'}
+const checked=el=>[...el.querySelectorAll("input:checked")].map(i=>+i.dataset.k);
+
+$("#tdx-load").onclick=async()=>{
+  settings.tdxId=$("#tdx-id").value.trim();settings.tdxSecret=$("#tdx-secret").value.trim();saveSettings();tok={v:"",exp:0};
+  const log=$("#tdx-log");log.textContent="載入中…";
+  try{tdxRoutes=await tdx(rlist($("#tdx-city").value));log.textContent="已載入 "+tdxRoutes.length+" 條現行路線";renderTdxList()}
+  catch(e){log.textContent=e.message}
+};
+function renderTdxList(){
+  const q=$("#tdx-q").value.trim().toLowerCase();
+  const items=tdxRoutes.filter(r=>!q||(zh(r.RouteName)+(r.DepartureStopNameZh||"")+(r.DestinationStopNameZh||"")).toLowerCase().includes(q)).slice(0,200);
+  pickList($("#tdx-list"),items,r=>`<b>${esc(zh(r.RouteName))}</b> ${esc(r.DepartureStopNameZh||"")} ⇄ ${esc(r.DestinationStopNameZh||"")}`);
+  $("#tdx-list")._items=items;$("#tdx-add").disabled=!items.length;
+}
+$("#tdx-q").oninput=()=>{if(tdxRoutes.length)renderTdxList()};
+$("#tdx-add").onclick=async()=>{
+  const list=$("#tdx-list"),ids=checked(list),log=$("#tdx-log"),city=$("#tdx-city").value;
+  if(!ids.length){log.textContent="請先勾選路線";return}
+  const targets=ids.map(k=>list._items[k]);
+  if($("#tdx-sub").checked){
+    const seen=new Set(targets.map(t=>t.RouteUID||zh(t.RouteName)));
+    targets.slice().forEach(t=>{const n=zh(t.RouteName);tdxRoutes.forEach(x=>{const xn=zh(x.RouteName),u=x.RouteUID||xn;if(xn!==n&&xn.startsWith(n)&&!/^\d/.test(xn.slice(n.length))&&!seen.has(u)){seen.add(u);targets.push(x)}})});
+  }
+  $("#tdx-add").disabled=true;let ok=0,fail="";
+  for(let i=0;i<targets.length;i++){
+    log.textContent=`存檔中 ${i+1}/${targets.length}：${zh(targets[i].RouteName)}`;
+    try{(await buildRecords(city,targets[i],$("#tdx-date").value)).forEach(rec=>{upsert(keepOwn(rec));ok++})}
+    catch(e){fail="失敗："+e.message;break}
+  }
+  await saveLocal();$("#tdx-add").disabled=false;
+  log.textContent=(ok?"已存檔 "+ok+" 筆路線紀錄（含支線）。":"")+fail;
+  if(ok){toast("已加入 "+ok+" 筆");renderPanel();drawMap()}
+};
+
+/* manual form */
+const parseStops=t=>t.split(/\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const a=l.split(/[,，\t]/).map(x=>x.trim());if(a.length<3)return null;const lon=parseFloat(a.pop()),lat=parseFloat(a.pop());return{name:a.join(","),lat,lon}}).filter(s=>s&&s.name&&isFinite(s.lat)&&isFinite(s.lon));
+const stopsText=d=>((d&&d.stops)||[]).map(s=>`${s.name},${s.lat},${s.lon}`).join("\n");
+const parseEvents=t=>t.split(/\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const m=/^([^,，]*)[,，](.*)$/.exec(l);return m?{date:m[1].trim(),text:m[2].trim()}:{date:"",text:l}}).filter(e=>e.text);
+const eventsText=a=>(a||[]).map(e=>`${e.date||""},${e.text}`).join("\n");
+function fillForm(r){
+  r=r||{};$("#m-id").value=r.id||"";$("#m-num").value=r.num||"";$("#m-city").value=r.city||"Taipei";$("#m-op").value=r.operator||"";$("#m-end").value=r.endDate||"";
+  $("#m-from").value=r.from||"";$("#m-to").value=r.to||"";$("#m-reason").value=r.reason||"";$("#m-note").value=r.note||"";$("#m-ev").value=eventsText(r.events);
+  [0,1].forEach(i=>{const d=(r.dirs||[])[i];$("#m-s"+i).value=stopsText(d);$("#sm"+i).textContent=(i?"返程":"去程")+"站點與座標（"+((d&&d.stops)||[]).length+" 站，點開編輯）";$("#d"+i).open=false});
+  $("#m-del").hidden=!r.id;$("#editor-title").textContent=r.id?"編輯路線 "+r.num:"新增路線";
+}
+$("#mform").onsubmit=e=>{
+  e.preventDefault();
+  try{
+    if(!isOwner()){toast("請先到設定解鎖編輯");return}
+    const oldId=$("#m-id").value,old=(oldId&&getRoute(oldId))||{};
+    const city=$("#m-city").value,num=$("#m-num").value.trim();
+    /* stop lists left untouched keep their original stops and TDX shape */
+    const dirs=[0,1].map(i=>{const o=(old.dirs||[])[i];const txt=$("#m-s"+i).value.trim();const same=o&&stopsText(o)===txt;return{name:i?"返程":"去程",stops:same?(o.stops||[]):parseStops(txt),shape:same?(o.shape||[]):[]}}).filter(d=>d.stops.length||d.shape.length);
+    upsert(Object.assign({},old,{id:oldId||city+":"+num+":"+Date.now().toString(36),num,city,operator:$("#m-op").value.trim(),from:$("#m-from").value.trim(),to:$("#m-to").value.trim(),endDate:$("#m-end").value,reason:$("#m-reason").value.trim(),note:$("#m-note").value.trim(),events:parseEvents($("#m-ev").value),source:old.source||"manual",dirs}));
+    saveLocal();$("#editor").close();toast("已儲存");
+    if(!oldId)state.sel=null;
+    renderPanel();drawMap();
+  }catch(err){toast("儲存失敗："+err.message)}
+};
+function armBtn(b,label,fn){
+  if(!b.dataset.arm){b.dataset.arm=1;b.textContent="再按一次確認";setTimeout(()=>{delete b.dataset.arm;b.textContent=label},3000);return}
+  delete b.dataset.arm;b.textContent=label;fn();
+}
+$("#m-del").onclick=()=>armBtn($("#m-del"),"刪除此路線",()=>{removeRoute($("#m-id").value);saveLocal();$("#editor").close();select(null);toast("已刪除")});
+$("#close-editor").onclick=()=>$("#editor").close();
+
+/* import / export */
+function normalize(a){return(Array.isArray(a)?a:a&&a.routes||[]).filter(r=>r&&r.id&&r.num).map(r=>({...r,dirs:Array.isArray(r.dirs)?r.dirs:[]}))}
+function doImport(text){
+  const log=$("#x-log");
+  try{const rs=normalize(JSON.parse(text));if(!rs.length){log.textContent="找不到可匯入的路線（每筆需要 id 與 num）";return}
+    rs.forEach(upsert);saveLocal();log.textContent="已匯入 "+rs.length+" 條路線";renderPanel();drawMap()}
+  catch{log.textContent="JSON 格式錯誤"}
+}
+$("#x-file").onchange=async e=>{const f=e.target.files[0];if(f)doImport(await f.text());e.target.value=""};
+$("#x-export").onclick=()=>{
+  const data=allRoutes().filter(r=>!r.sample);
+  if(!data.length){$("#x-log").textContent="目前沒有可匯出的資料";return}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="routes.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $("#x-log").textContent="已匯出 "+data.length+" 筆路線紀錄";
+};
+$("#g-key").onchange=()=>{settings.gkey=$("#g-key").value.trim();saveSettings()};
+$("#g-type").onchange=e=>{settings.gtype=e.target.value;saveSettings();if(cur==="google"&&mapReady&&Maps.google.map)Maps.google.map.setMapTypeId(settings.gtype)};
+$("#x-new").onclick=()=>{$("#admin").close();openEditor()};
+
+/* ---------- owner lock (client-side) ---------- */
+async function sha(s){try{const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}catch{return null}}
+const expected=()=>OWNER_HASH||settings.pwHash;
+function refreshUnlock(){
+  const has=!!expected();
+  $("#u-label").textContent=has?"編輯密碼":"設定編輯密碼（第一次使用）";
+  $("#u-go").textContent=has?"解鎖":"設定並解鎖";
+  $("#u-hint").textContent=(OWNER_HASH?"這個網站已指定編輯密碼。":"加入與編輯資料需要先解鎖。這個密碼只保護這個瀏覽器，訪客的修改不會影響別人看到的資料。")+"";
+}
+function setOwner(v){
+  document.body.classList.toggle("owner",v);
+  try{v?sessionStorage.setItem("dbus.own","1"):sessionStorage.removeItem("dbus.own")}catch{}
+  refreshUnlock();tab(curTab);renderPanel();
+}
+$("#u-go").onclick=async()=>{
+  const pw=$("#u-pass").value;if(!pw)return;
+  const h=await sha(pw);if(!h){toast("此瀏覽器不支援密碼雜湊，請改用 https 網址");return}
+  if(!expected()){settings.pwHash=h;saveSettings();$("#u-pass").value="";setOwner(true);toast("已設定並解鎖");return}
+  if(h===expected()){$("#u-pass").value="";setOwner(true);toast("已解鎖")}else toast("密碼不正確");
+};
+$("#u-pass").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("#u-go").click()}};
+$("#u-lock").onclick=()=>setOwner(false);
+$("#u-hash").onclick=async()=>{const h=await sha($("#u-gen").value);$("#u-hashout").textContent=h?h:"此環境無法產生雜湊"};
+
+/* ---------- dialog ---------- */
+const dlg=$("#admin"),OWNER_TABS=["tdx","pc"];let curTab="base";
+function tab(n){
+  curTab=n;
+  const gated=OWNER_TABS.includes(n)&&!isOwner();
+  $$("[data-tab]").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===n));
+  $$("[data-pane]").forEach(p=>p.hidden=p.dataset.pane!==(gated?"unlock":n));
+}
+function openAdmin(n){
+  $("#tdx-id").value=settings.tdxId;$("#tdx-secret").value=settings.tdxSecret;$("#g-key").value=settings.gkey;$("#g-type").value=settings.gtype||"roadmap";
+  refreshUnlock();tab(n||"base");if(!dlg.open)dlg.showModal();
+}
+function openEditor(rec){
+  if(!isOwner()){openAdmin("pc");return}
+  fillForm(rec);$("#editor").showModal();
+}
+$$("[data-tab]").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+$("#open-admin").onclick=()=>openAdmin("base");
+$("#close-admin").onclick=()=>dlg.close();
+$("#b-osm").onclick=()=>setBase("osm");
+$("#b-google").onclick=()=>setBase("google");
+addEventListener("hashchange",()=>{const id=decodeURIComponent(location.hash.slice(1));if(id!==(state.sel||"")){state.sel=id&&getRoute(id)?id:null;state.dir=0;renderPanel();drawMap()}});
+addEventListener("resize",()=>{if(mapReady)Maps[cur].resize()});
+
+/* ---------- boot ---------- */
+(async function(){
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
+  try{const r=await fetch("data/routes.json",{cache:"no-cache"});if(r.ok)remote=normalize(await r.json())}catch{}
+  let saved=null;try{saved=await idb.get("local")}catch{}
+  if(!saved){const old=store.get("dbus.local",null);            // data saved by the first version (localStorage)
+    if(old){saved=old;try{await idb.set("local",old)}catch{}}}
+  if(saved){local=Object.assign({v:2,routes:[],hidden:[]},saved);if(!Array.isArray(local.routes))local.routes=[];if(!Array.isArray(local.hidden))local.hidden=[]}
+  try{if(sessionStorage.getItem("dbus.own")&&expected())document.body.classList.add("owner")}catch{}
+  const id=decodeURIComponent(location.hash.slice(1));
+  if(id&&getRoute(id))state.sel=id;
+  renderPanel();
+  await setBase(settings.base==="google"&&settings.gkey?"google":"osm");
+})();
+</script>
+</body>
+</html>
