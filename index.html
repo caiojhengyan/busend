@@ -29,7 +29,11 @@ button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 body:not(.owner) [data-owner]{display:none!important}
 .app{height:100%;display:grid;grid-template-columns:400px minmax(0,1fr)}
-.panel{background:var(--panel);border-right:1px solid var(--line);overflow:auto;min-width:0;min-height:0}
+.panel{background:var(--panel);border-right:1px solid var(--line);overflow:hidden;min-width:0;min-height:0;display:flex;flex-direction:column}
+.pbody{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.grip{display:none;flex:none;height:28px;align-items:center;justify-content:center;touch-action:none;cursor:grab;user-select:none}
+.grip span{width:48px;height:8px;border-top:2px solid var(--mute);border-bottom:2px solid var(--mute);opacity:.7}
+.panel.drag{transition:none}
 .mapwrap{position:relative;min-width:0;min-height:0}
 #map{position:absolute;inset:0;background:var(--soft)}
 .gear{position:fixed;z-index:1200;top:max(12px,env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));width:42px;height:42px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.25)}
@@ -51,13 +55,14 @@ textarea{resize:vertical;min-height:84px;font-family:ui-monospace,Menlo,Consolas
 .list{list-style:none;margin:0;padding:0}
 .card{display:grid;grid-template-columns:68px 1fr;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 16px}
 .card:hover{background:var(--soft)}
-.num{font:700 26px/1 var(--f-num);letter-spacing:.02em;color:var(--accent);word-break:break-all}
+.num{font:700 26px/1 var(--f-num);letter-spacing:.02em;color:var(--rc,var(--accent));word-break:break-all}
 .card .t{font-weight:500}
 .card .m{color:var(--mute);font-size:12.5px}
 .tag{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--mute);border-radius:3px;color:var(--mute);margin-left:6px}
 .detail{padding:14px 16px 24px;display:grid;gap:12px}
 .dhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .dhead .num{font-size:44px}
+.stamp.re{color:#c76a00;border-color:#c76a00}
 .stamp{font-weight:700;letter-spacing:.2em;color:var(--stop);border:2px solid var(--stop);border-radius:4px;padding:1px 8px;transform:rotate(-4deg)}
 .detail h2{margin:0;font-size:17px}
 .qe{display:grid;gap:8px;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
@@ -85,9 +90,9 @@ dt{color:var(--mute)} dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .stoplbl .sq,.gm-lbl .sq{font-family:var(--f-num);font-size:14px;color:#1f5fa6;margin-right:4px}
 .stoplbl.term,.gm-lbl.term{color:#a3281d;font-size:14px}
 .lbl-min .stoplbl:not(.term){display:none}
-.sat .gm-lbl{color:#fff;-webkit-text-stroke:4px #000}
-.sat .gm-lbl .sq{color:#ffd24a}
-.sat .gm-lbl.term{color:#ffb4a8}
+.sat .gm-lbl,.sat .leaflet-tooltip.stoplbl{color:#fff;-webkit-text-stroke:4px #000}
+.sat .gm-lbl .sq,.sat .stoplbl .sq{color:#ffd24a}
+.sat .gm-lbl.term,.sat .leaflet-tooltip.stoplbl.term{color:#ffb4a8}
 details{border:1px solid var(--line);border-radius:6px;padding:6px 10px}
 details>summary{cursor:pointer;font-weight:500}
 details[open]>summary{margin-bottom:8px}
@@ -96,8 +101,8 @@ dialog{width:min(720px,calc(100vw - 24px));max-height:92dvh;padding:0;border:1px
 dialog::backdrop{background:rgba(0,0,0,.45)}
 .dh{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
 .dh h3{margin:0;font-size:16px}
-.tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.tabs button{border:0;background:transparent;padding:6px 12px;border-bottom:2px solid transparent;color:var(--mute)}
+.tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;overflow-x:auto}
+.tabs button{border:0;background:transparent;padding:6px 8px;white-space:nowrap;font-size:13.5px;flex:none;border-bottom:2px solid transparent;color:var(--mute)}
 .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:700}
 .dbody{padding:16px;display:grid;gap:12px;overflow:auto;max-height:calc(92dvh - 120px);align-content:start}
 .dbody label{display:grid;gap:4px;font-size:12.5px;color:var(--mute)}
@@ -111,9 +116,10 @@ label.inl input{width:auto}
 .log{font-size:12.5px;color:var(--mute);min-height:1.5em;white-space:pre-wrap;overflow-wrap:anywhere}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 @media (max-width:760px){
-  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:42dvh minmax(0,1fr)}
-  .mapwrap{order:-1}
-  .panel{border-right:0;border-top:1px solid var(--line)}
+  .app{display:block;position:relative}
+  .mapwrap{position:absolute;inset:0}
+  .panel{position:fixed;left:0;right:0;bottom:0;z-index:1100;height:var(--sheet,45dvh);border-right:0;border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.28);padding-bottom:env(safe-area-inset-bottom,0px);transition:height .2s ease}
+  .grip{display:flex}
   .g2{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
@@ -125,7 +131,7 @@ label.inl input{width:auto}
 </button>
 
 <main class="app">
-  <section class="panel" id="panel" aria-label="路線"></section>
+  <section class="panel" id="panel" aria-label="路線"><div class="grip" id="grip" role="separator" aria-label="拖曳調整清單高度"><span></span></div><div class="pbody" id="pbody"></div></section>
   <div class="mapwrap"><div id="map"></div></div>
 </main>
 
@@ -142,6 +148,11 @@ label.inl input{width:auto}
       <button id="b-osm" aria-pressed="true">OpenStreetMap</button>
       <button id="b-google" aria-pressed="false">Google 地圖</button>
     </div>
+    <label>免金鑰圖層（用 OpenStreetMap 按鈕時）<select id="o-layer">
+      <option value="osm">街道地圖（OpenStreetMap）</option>
+      <option value="nlsc">衛星：國土測繪中心正射影像（臺灣）</option>
+      <option value="esri">衛星：Esri 全球影像</option>
+    </select></label>
     <label>Google 地圖類型<select id="g-type">
       <option value="roadmap">道路</option>
       <option value="satellite">衛星</option>
@@ -159,20 +170,27 @@ label.inl input{width:auto}
 
   <div class="dbody" data-pane="tdx" hidden>
     <p class="hint">TDX 只提供現行路線。請在路線仍查得到時存檔到本站。</p>
-    <div class="g2">
-      <label>Client ID<input type="text" id="tdx-id" autocomplete="off"></label>
-      <label>Client Secret<input type="password" id="tdx-secret" autocomplete="off"></label>
-    </div>
-    <p class="hint">金鑰只存在這個瀏覽器，不會上傳。</p>
+    <label>匯入類型<select id="tdx-status">
+      <option value="stopped">停駛路線</option>
+      <option value="rerouted">改變行駛路線（未停駛）</option>
+    </select></label>
     <div class="g2">
       <label>縣市<select id="tdx-city"></select></label>
-      <label>停駛日期（寫入所選路線，可留空）<input type="date" id="tdx-date"></label>
+      <label><span id="tdx-datelbl">停駛日期（寫入所選路線，可留空）</span><input type="date" id="tdx-date"></label>
     </div>
-    <div class="btns"><button class="btn primary" id="tdx-load">載入路線清單</button><input type="search" id="tdx-q" placeholder="篩選路線名稱或起訖站" style="flex:1;min-width:140px"></div>
+    <div class="btns"><button class="btn primary" id="tdx-load">載入路線清單</button><input type="search" id="tdx-q" placeholder="輸入路線" style="flex:1;min-width:140px"></div>
     <div class="pick" id="tdx-list" hidden></div>
-    <label class="inl"><input type="checkbox" id="tdx-sub" checked>連同支線一併加入（如選 9028 會一併加入 9028D）</label>
+    <label class="inl"><input type="checkbox" id="tdx-sub" checked>加入支線</label>
     <div class="btns"><button class="btn primary" id="tdx-add" disabled>存檔所選路線（含站序與路線）</button></div>
     <div class="log" id="tdx-log"></div>
+    <details id="tdx-keys">
+      <summary>TDX 金鑰（Client ID／Secret）</summary>
+      <div style="display:grid;gap:10px;margin-top:8px">
+        <label>Client ID<input type="text" id="tdx-id" autocomplete="off"></label>
+        <label>Client Secret<input type="password" id="tdx-secret" autocomplete="off"></label>
+        <p class="hint">金鑰只存在這個瀏覽器，不會上傳。</p>
+      </div>
+    </details>
   </div>
 
   <div class="dbody" data-pane="pc" hidden>
@@ -201,11 +219,13 @@ label.inl input{width:auto}
     <input type="hidden" id="m-id">
     <div class="g2">
       <label>路線名稱 *<input type="text" id="m-num" required></label>
-      <label>縣市／類型<select id="m-city"></select></label>
+      <label>縣市<select id="m-city"></select></label>
       <label>業者<input type="text" id="m-op"></label>
-      <label>停駛日期<input type="date" id="m-end"></label>
+      <label>停駛／改道日期<input type="date" id="m-end"></label>
       <label>起點站<input type="text" id="m-from"></label>
       <label>迄點站<input type="text" id="m-to"></label>
+      <label>狀態<select id="m-status"><option value="stopped">停駛</option><option value="rerouted">改變行駛路線</option></select></label>
+      <label>路線種類（顏色）<select id="m-kind"><option value="">自動</option><option value="city">市區公車（綠）</option><option value="hwy">一般公路客運（洋紅）</option><option value="nat">國道公路客運（藍）</option><option value="tw">台灣好行（褐）</option></select></label>
     </div>
     <label>停駛原因<input type="text" id="m-reason"></label>
     <label>備註<textarea id="m-note" style="min-height:56px;font-family:inherit"></textarea></label>
@@ -253,7 +273,7 @@ const SAMPLE=[{id:"sample:99",sample:true,num:"範例99",city:"Taipei",operator:
  {name:"忠孝復興",lat:25.0418,lon:121.5435},{name:"忠孝敦化",lat:25.0415,lon:121.5510},{name:"國父紀念館",lat:25.0413,lon:121.5578},{name:"市政府",lat:25.0411,lon:121.5654},{name:"永春",lat:25.0407,lon:121.5758},{name:"後山埤",lat:25.0446,lon:121.5826}]}]}];
 let remote=[];
 let local={v:2,routes:[],hidden:[]};
-let settings=Object.assign({base:"osm",gkey:"",tdxId:"",tdxSecret:"",pwHash:"",gtype:"roadmap"},store.get("dbus.settings",{}));
+let settings=Object.assign({base:"osm",gkey:"",tdxId:"",tdxSecret:"",pwHash:"",gtype:"roadmap",layer:"osm"},store.get("dbus.settings",{}));
 const saveSettings=()=>store.set("dbus.settings",settings);
 let saveChain=Promise.resolve();
 function saveLocal(){
@@ -279,6 +299,15 @@ function upsert(r){const i=local.routes.findIndex(x=>x.id===r.id);if(i>=0)local.
 /* re-importing from TDX keeps everything the owner wrote by hand */
 function keepOwn(rec){const old=getRoute(rec.id);if(!old||old.sample)return rec;return Object.assign({},rec,{endDate:rec.endDate||old.endDate||"",reason:old.reason||"",note:old.note||"",events:old.events||[]})}
 function removeRoute(id){local.routes=local.routes.filter(r=>r.id!==id);if(remote.some(r=>r.id===id)&&!local.hidden.includes(id))local.hidden.push(id)}
+const STATUS={stopped:{stamp:"已停駛",date:"停駛日期",short:"停駛",reason:"停駛原因",unknown:"停駛日不詳"},rerouted:{stamp:"已改道",date:"改道日期",short:"改道",reason:"改道原因",unknown:"改道日不詳"}};
+const stOf=r=>STATUS[r.status]||STATUS.stopped;
+/* route colours: 市區=綠, 一般公路客運=洋紅, 國道客運=藍, 台灣好行=褐; a leading colour word (紅/橘/黃/綠/藍/棕/紫) wins */
+const KINDS={city:["市區公車","#2e9e45"],hwy:["一般公路客運","#c936c9"],nat:["國道公路客運","#2f7de0"],tw:["台灣好行","#a6713e"]};
+const PREFIX={"紅":"#d93025","橘":"#e67e00","黃":"#d4a300","綠":"#2e9e45","藍":"#2f7de0","棕":"#8b5a2b","紫":"#8e44ad"};
+const kindKey=r=>KINDS[r.kind]?r.kind:(r.city==="InterCity"?"hwy":"city");
+const routeColor=r=>PREFIX[String(r.num||"").charAt(0)]||KINDS[kindKey(r)][1];
+const kindOf=(r,name,city)=>/台灣好行/.test(name+zhName(r))?"tw":r.BusRouteType===13?"nat":(r.BusRouteType===12||(city==="InterCity"&&r.BusRouteType!==11)?"hwy":"city");
+const zhName=r=>(r.RouteName&&(r.RouteName.Zh_tw||""))||"";
 const numRel=(a,b)=>a!==b&&((a.startsWith(b)&&!/^\d/.test(a.slice(b.length)))||(b.startsWith(a)&&!/^\d/.test(b.slice(a.length))));
 
 /* ---------- map adapters (same interface for OSM and Google) ---------- */
@@ -289,7 +318,14 @@ const Maps={
     init(el){
       if(typeof L==="undefined")return Promise.reject(new Error("Leaflet 載入失敗"));
       this.map=L.map(el).setView([23.7,121],8);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(this.map);
+      const LY={
+        osm:["https://tile.openstreetmap.org/{z}/{x}/{y}.png","© OpenStreetMap contributors",false],
+        nlsc:["https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}","© 內政部國土測繪中心 正射影像",true],
+        esri:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}","Tiles © Esri",true]
+      };
+      const ly=LY[settings.layer]||LY.osm;
+      L.tileLayer(ly[0],{maxZoom:19,attribution:ly[1]}).addTo(this.map);
+      el.classList.toggle("sat",ly[2]);
       this.g=L.layerGroup().addTo(this.map);this.mk=[];
       const upd=()=>el.classList.toggle("lbl-min",this.map.getZoom()<LABEL_ZOOM);
       this.map.on("zoomend",upd);this.upd=upd;
@@ -299,15 +335,15 @@ const Maps={
     clear(){this.g.clearLayers();this.mk=[]},
     line(p,o){const l=L.polyline(p,{color:o.color,weight:o.weight,opacity:o.opacity}).addTo(this.g);if(o.onClick)l.on("click",o.onClick)},
     stop(p,o){
-      const m=L.circleMarker(p,{radius:o.terminal?7:4,color:o.terminal?cssv("--stop"):cssv("--accent"),fillOpacity:0,weight:2.5}).addTo(this.g);
+      const m=L.circleMarker(p,{radius:o.terminal?7:4,color:o.terminal?"#111":(o.color||cssv("--accent")),fillOpacity:0,weight:2.5}).addTo(this.g);
       m.bindTooltip(lblHtml(o.i,o.name),{permanent:true,direction:"right",offset:[8,0],className:"stoplbl"+(o.terminal?" term":"")});
       m.on("click",o.onClick);this.mk.push(m);
     },
-    fit(p){if(p.length)this.map.fitBounds(p,{padding:[30,30],maxZoom:16});this.upd()},
+    fit(p){if(p.length)this.map.fitBounds(p,{paddingTopLeft:[30,30],paddingBottomRight:[30,30+sheetPad()],maxZoom:16});this.upd()},
     pan(p){this.map.flyTo(p,Math.max(this.map.getZoom(),16),{duration:.6})},
     hi(i){this.mk.forEach((m,k)=>m.setStyle({weight:k===i?5:2.5}))},
     resize(){this.map&&this.map.invalidateSize()},
-    destroy(){if(this.map){this.map.remove();this.map=null}$("#map").classList.remove("lbl-min")}
+    destroy(){if(this.map){this.map.remove();this.map=null}$("#map").classList.remove("lbl-min","sat")}
   },
   google:{
     load(){
@@ -342,12 +378,12 @@ const Maps={
     clear(){this.o.forEach(x=>x.setMap(null));this.lb.forEach(x=>x.setMap(null));this.o=[];this.mk=[];this.lb=[]},
     line(p,o){const l=new google.maps.Polyline({path:p.map(([a,b])=>({lat:a,lng:b})),strokeColor:o.color,strokeOpacity:o.opacity,strokeWeight:o.weight,map:this.map});if(o.onClick)l.addListener("click",o.onClick);this.o.push(l)},
     stop(p,o){
-      const col=o.terminal?cssv("--stop"):cssv("--accent");
+      const col=o.terminal?"#111":(o.color||cssv("--accent"));
       const m=new google.maps.Marker({position:{lat:p[0],lng:p[1]},map:this.map,title:o.name,icon:{path:google.maps.SymbolPath.CIRCLE,scale:o.terminal?7:4,fillColor:"#fff",fillOpacity:.01,strokeColor:col,strokeWeight:2.5}});
       m.addListener("click",o.onClick);this.o.push(m);this.mk.push({m,col,t:o.terminal});
       const l=new this.Lbl(new google.maps.LatLng(p[0],p[1]),lblHtml(o.i,o.name),o.terminal);l.setMap(this.map);this.lb.push(l);
     },
-    fit(p){if(p.length){const b=new google.maps.LatLngBounds();p.forEach(([a,c])=>b.extend({lat:a,lng:c}));this.map.fitBounds(b,40)}setTimeout(()=>this.map&&this.upd(),400)},
+    fit(p){if(p.length){const b=new google.maps.LatLngBounds();p.forEach(([a,c])=>b.extend({lat:a,lng:c}));this.map.fitBounds(b,{top:40,left:40,right:40,bottom:40+sheetPad()})}setTimeout(()=>this.map&&this.upd(),400)},
     pan(p){this.map.panTo({lat:p[0],lng:p[1]});if(this.map.getZoom()<16)this.map.setZoom(16)},
     hi(i){this.mk.forEach((x,k)=>x.m.setIcon({path:google.maps.SymbolPath.CIRCLE,scale:x.t?7:4,fillColor:"#fff",fillOpacity:.01,strokeColor:x.col,strokeWeight:k===i?5:2.5}))},
     resize(){},
@@ -365,17 +401,17 @@ async function setBase(b){
 }
 
 /* ---------- list / detail ---------- */
-const state={sel:null,dir:0,q:"",city:"",sort:"date"};
+const state={sel:null,dir:0,q:"",city:"",sort:"date",status:""};
 const isOwner=()=>document.body.classList.contains("owner");
 function filtered(){
   const q=state.q.trim().toLowerCase();
-  let a=allRoutes().filter(r=>(!state.city||r.city===state.city)&&(!q||[r.num,r.from,r.to,r.operator,r.reason].join(" ").toLowerCase().includes(q)||(r.dirs||[]).some(d=>(d.stops||[]).some(s=>s.name.toLowerCase().includes(q)))));
+  let a=allRoutes().filter(r=>(!state.city||r.city===state.city)&&(!state.status||(r.status||"stopped")===state.status)&&(!q||[r.num,r.from,r.to,r.operator,r.reason].join(" ").toLowerCase().includes(q)||(r.dirs||[]).some(d=>(d.stops||[]).some(s=>s.name.toLowerCase().includes(q)))));
   const nc=(x,y)=>String(x.num).localeCompare(String(y.num),"zh-Hant",{numeric:true});
   a.sort(state.sort==="num"?nc:(x,y)=>(y.endDate||"").localeCompare(x.endDate||"")||nc(x,y));
   return a;
 }
 function renderPanel(){
-  const p=$("#panel");
+  const p=$("#pbody");
   if(state.sel&&getRoute(state.sel)){renderDetail(p,getRoute(state.sel));return}
   state.sel=null;
   const cities=[...new Set(allRoutes().map(r=>r.city))];
@@ -385,13 +421,15 @@ function renderPanel(){
     <input type="search" id="q" placeholder="搜尋路線、站名、業者" value="${esc(state.q)}" aria-label="搜尋">
     <div class="row">
       <select id="f-city" aria-label="縣市"><option value="">全部縣市</option>${cities.map(c=>`<option value="${esc(c)}"${c===state.city?" selected":""}>${esc(cityName(c))}</option>`).join("")}</select>
-      <select id="f-sort" aria-label="排序"><option value="date"${state.sort==="date"?" selected":""}>依停駛日</option><option value="num"${state.sort==="num"?" selected":""}>依路線號碼</option></select>
+      <select id="f-status" aria-label="狀態"><option value="">全部狀態</option><option value="stopped"${state.status==="stopped"?" selected":""}>停駛</option><option value="rerouted"${state.status==="rerouted"?" selected":""}>改道</option></select>
+      <select id="f-sort" aria-label="排序"><option value="date"${state.sort==="date"?" selected":""}>依日期</option><option value="num"${state.sort==="num"?" selected":""}>依路線號碼</option></select>
     </div>
-    <div class="count">共 ${a.length} 條已停駛路線</div></div>
-    ${a.length?`<ul class="list">${a.map(r=>`<li><button class="card" data-id="${esc(r.id)}"><span class="num">${esc(r.num)}</span><span><div class="t">${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}${r.sample?'<span class="tag">範例</span>':""}</div><div class="m">${esc(cityName(r.city))}${r.operator?" · "+esc(r.operator):""} · ${r.endDate?esc(r.endDate)+" 停駛":"停駛日不詳"}</div></span></button></li>`).join("")}</ul>`:'<div class="empty">沒有符合的路線。</div>'}`;
+    <div class="count">共 ${a.length} 條路線</div></div>
+    ${a.length?`<ul class="list">${a.map(r=>`<li><button class="card" data-id="${esc(r.id)}"><span class="num" style="--rc:${routeColor(r)}">${esc(r.num)}</span><span><div class="t">${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}${r.sample?'<span class="tag">範例</span>':""}</div><div class="m">${esc(cityName(r.city))}${r.operator?" · "+esc(r.operator):""} · ${r.endDate?esc(r.endDate)+" "+stOf(r).short:stOf(r).unknown}</div></span></button></li>`).join("")}</ul>`:'<div class="empty">沒有符合的路線。</div>'}`;
   const q=$("#q");
   q.oninput=()=>{state.q=q.value;const pos=q.selectionStart;renderPanel();const n=$("#q");n.focus();n.setSelectionRange(pos,pos);drawMap()};
   $("#f-city").onchange=e=>{state.city=e.target.value;renderPanel();drawMap()};
+  $("#f-status").onchange=e=>{state.status=e.target.value;renderPanel();drawMap()};
   $("#f-sort").onchange=e=>{state.sort=e.target.value;renderPanel()};
   $$(".card").forEach(b=>b.onclick=()=>select(b.dataset.id));
 }
@@ -405,10 +443,10 @@ function renderDetail(p,r){
   const evs=[...(r.events||[])].sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   p.innerHTML=`<div class="detail">
     <div class="btns"><button class="btn" id="back">← 返回清單</button>${isOwner()&&!r.sample?'<button class="btn" id="edit">編輯</button><button class="btn danger" id="del">刪除</button>':""}</div>
-    <div class="dhead"><span class="num">${esc(r.num)}</span><span class="stamp">已停駛</span></div>
+    <div class="dhead"><span class="num" style="--rc:${routeColor(r)}">${esc(r.num)}</span><span class="stamp${r.status==="rerouted"?" re":""}">${stOf(r).stamp}</span></div>
     <h2>${esc(r.from||"?")} ⇄ ${esc(r.to||"?")}</h2>
-    <dl>${row("停駛日期",r.endDate||"不詳")}${row("縣市",cityName(r.city))}${row("業者",r.operator)}${row("原因",r.reason)}${row("備註",r.note)}${row("資料來源",r.source==="tdx"?"TDX"+(r.capturedAt?"（"+r.capturedAt.slice(0,10)+" 擷取）":""):r.source==="diff"?"TDX 快照比對":r.sample?"範例":"手動建立")}</dl>
-    ${r.sample?"":isOwner()?`<div class="qe"><h3 class="sec">修改停駛資料</h3><label>停駛日期<input type="date" id="q-end" value="${esc(r.endDate||"")}"></label><label>停駛原因<input type="text" id="q-reason" value="${esc(r.reason||"")}"></label><div class="btns"><button class="btn primary" id="q-save">儲存</button></div></div>`:'<div><button class="btn" id="unlock-btn">解鎖後可修改停駛日期</button></div>'}
+    <dl>${row(stOf(r).date,r.endDate||"不詳")}${row("種類",KINDS[kindKey(r)][0])}${row("縣市",cityName(r.city))}${row("業者",r.operator)}${row("原因",r.reason)}${row("備註",r.note)}${row("資料來源",r.source==="tdx"?"TDX"+(r.capturedAt?"（"+r.capturedAt.slice(0,10)+" 擷取）":""):r.source==="diff"?"TDX 快照比對":r.sample?"範例":"手動建立")}</dl>
+    ${r.sample?"":isOwner()?`<div class="qe"><h3 class="sec">修改${stOf(r).short}資料</h3><label>${stOf(r).date}<input type="date" id="q-end" value="${esc(r.endDate||"")}"></label><label>${stOf(r).reason}<input type="text" id="q-reason" value="${esc(r.reason||"")}"></label><div class="btns"><button class="btn primary" id="q-save">儲存</button></div></div>`:'<div><button class="btn" id="unlock-btn">解鎖後可修改日期</button></div>'}
     ${fam.length?`<div><h3 class="sec">相關支線</h3><div class="fam">${fam.map(x=>`<button class="chip" data-id="${esc(x.id)}">${esc(x.num)}</button>`).join("")}</div></div>`:""}
     ${evs.length?`<div><h3 class="sec">大事記</h3><ul class="tl">${evs.map(e=>`<li><time>${esc(e.date||"")}</time><span>${esc(e.text)}</span></li>`).join("")}</ul></div>`:""}
     ${ds.length>1?`<div class="seg" role="group" aria-label="方向" style="justify-self:start">${ds.map(x=>`<button data-dir="${x.i}" aria-pressed="${x.i===state.dir}">${esc(x.d.name||(x.i?"返程":"去程"))}</button>`).join("")}</div>`:""}
@@ -425,9 +463,10 @@ function renderDetail(p,r){
 }
 function select(id){
   state.sel=id;state.dir=0;
+  if(id&&mq.matches&&sheet.h<snaps()[1])setSheet(snaps()[1]);
   history.replaceState(null,"",id?"#"+encodeURIComponent(id):location.pathname+location.search);
   renderPanel();drawMap();
-  $("#panel").scrollTop=0;
+  $("#pbody").scrollTop=0;
 }
 function focusStop(i){
   const r=getRoute(state.sel);if(!r)return;const s=r.dirs[state.dir].stops[i];if(!s)return;
@@ -440,14 +479,14 @@ function drawMap(){
   const r=state.sel&&getRoute(state.sel);
   if(!r){
     const pts=[];
-    filtered().forEach(x=>{const ds=dirsWithData(x);if(!ds.length)return;const d=ds[0].d;const p=(d.shape&&d.shape.length>1)?d.shape:(d.stops||[]).map(s=>[s.lat,s.lon]);if(p.length>1){M.line(p,{color:cssv("--accent"),weight:3,opacity:.45,onClick:()=>select(x.id)});pts.push(...p)}});
+    filtered().forEach(x=>{const ds=dirsWithData(x);if(!ds.length)return;const d=ds[0].d;const p=(d.shape&&d.shape.length>1)?d.shape:(d.stops||[]).map(s=>[s.lat,s.lon]);if(p.length>1){M.line(p,{color:routeColor(x),weight:4,opacity:.75,onClick:()=>select(x.id)});pts.push(...p)}});
     M.fit(pts);return;
   }
   const d=(r.dirs||[])[state.dir]||{stops:[],shape:[]};
   const sp=(d.stops||[]).map(s=>[s.lat,s.lon]);
   const path=(d.shape&&d.shape.length>1)?d.shape:sp;
-  if(path.length>1)M.line(path,{color:cssv("--accent"),weight:5,opacity:.9});
-  (d.stops||[]).forEach((s,i)=>M.stop([s.lat,s.lon],{i,name:s.name,terminal:i===0||i===d.stops.length-1,onClick:()=>focusStop(i)}));
+  if(path.length>1){M.line(path,{color:"#111",weight:9,opacity:.55});M.line(path,{color:routeColor(r),weight:5,opacity:1})}
+  (d.stops||[]).forEach((s,i)=>M.stop([s.lat,s.lon],{i,name:s.name,color:routeColor(r),terminal:i===0||i===d.stops.length-1,onClick:()=>focusStop(i)}));
   M.fit(path.length?path:sp);
 }
 
@@ -455,7 +494,7 @@ function drawMap(){
 const TDX_BASE="https://tdx.transportdata.tw/api/basic",TDX_TOKEN="https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token";
 let tok={v:"",exp:0};
 async function tdxToken(){
-  if(!settings.tdxId||!settings.tdxSecret)throw new Error("請先填入 Client ID 與 Client Secret");
+  if(!settings.tdxId||!settings.tdxSecret)throw new Error("請先展開下方「TDX 金鑰」，填入 Client ID 與 Client Secret");
   if(tok.v&&Date.now()<tok.exp)return tok.v;
   let r;try{r=await fetch(TDX_TOKEN,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",client_id:settings.tdxId,client_secret:settings.tdxSecret})})}
   catch{throw new Error("無法連線到 TDX（網路或 CORS 限制）")}
@@ -475,7 +514,7 @@ const zh=o=>(o&&(o.Zh_tw||o.En))||"";
 const r5=n=>Math.round(n*1e5)/1e5;
 function parseWkt(w){const m=/\(([^()]+)\)/.exec(w||"");if(!m)return[];return m[1].split(",").map(s=>s.trim().split(/\s+/).map(Number)).filter(a=>a.length>=2&&isFinite(a[0])&&isFinite(a[1])).map(a=>[r5(a[1]),r5(a[0])])}
 /* one TDX route can hold several sub-routes (e.g. 9028 / 9028D): each becomes its own record */
-async function buildRecords(city,r,endDate){
+async function buildRecords(city,r,endDate,status){
   const name=zh(r.RouteName);
   const [sor,shp]=await Promise.all([tdx(rp("StopOfRoute",city,name)),tdx(rp("Shape",city,name)).catch(()=>[])]);
   const groups=new Map();
@@ -488,7 +527,7 @@ async function buildRecords(city,r,endDate){
   const uid=r.RouteUID||name,ops=(r.Operators||[]).map(o=>zh(o.OperatorName)).filter(Boolean).join("、");
   return [...groups].map(([k,all])=>{
     const dirs=all.filter(d=>d.stops.length||d.shape.length),st=dirs[0]&&dirs[0].stops;
-    return{id:k===name?city+":"+uid:city+":"+uid+":"+k,num:k,city,operator:ops,from:(st&&st.length?st[0].name:r.DepartureStopNameZh)||"",to:(st&&st.length?st[st.length-1].name:r.DestinationStopNameZh)||"",endDate:endDate||"",reason:"",note:"",events:[],source:"tdx",capturedAt:new Date().toISOString(),dirs};
+    const base=k===name?city+":"+uid:city+":"+uid+":"+k;return{id:status==="rerouted"?base+"~"+(endDate||today()):base,status:status||"stopped",kind:kindOf(r,k,city),num:k,city,operator:ops,from:(st&&st.length?st[0].name:r.DepartureStopNameZh)||"",to:(st&&st.length?st[st.length-1].name:r.DestinationStopNameZh)||"",endDate:endDate||"",reason:"",note:"",events:[],source:"tdx",capturedAt:new Date().toISOString(),dirs};
   });
 }
 let tdxRoutes=[];
@@ -499,7 +538,7 @@ $("#tdx-load").onclick=async()=>{
   settings.tdxId=$("#tdx-id").value.trim();settings.tdxSecret=$("#tdx-secret").value.trim();saveSettings();tok={v:"",exp:0};
   const log=$("#tdx-log");log.textContent="載入中…";
   try{tdxRoutes=await tdx(rlist($("#tdx-city").value));log.textContent="已載入 "+tdxRoutes.length+" 條現行路線";renderTdxList()}
-  catch(e){log.textContent=e.message}
+  catch(e){log.textContent=e.message;if(/金鑰/.test(e.message))$("#tdx-keys").open=true}
 };
 function renderTdxList(){
   const q=$("#tdx-q").value.trim().toLowerCase();
@@ -507,6 +546,7 @@ function renderTdxList(){
   pickList($("#tdx-list"),items,r=>`<b>${esc(zh(r.RouteName))}</b> ${esc(r.DepartureStopNameZh||"")} ⇄ ${esc(r.DestinationStopNameZh||"")}`);
   $("#tdx-list")._items=items;$("#tdx-add").disabled=!items.length;
 }
+$("#tdx-status").onchange=e=>{$("#tdx-datelbl").textContent=(e.target.value==="rerouted"?"改道日期":"停駛日期")+"（寫入所選路線，可留空）"};
 $("#tdx-q").oninput=()=>{if(tdxRoutes.length)renderTdxList()};
 $("#tdx-add").onclick=async()=>{
   const list=$("#tdx-list"),ids=checked(list),log=$("#tdx-log"),city=$("#tdx-city").value;
@@ -519,7 +559,7 @@ $("#tdx-add").onclick=async()=>{
   $("#tdx-add").disabled=true;let ok=0,fail="";
   for(let i=0;i<targets.length;i++){
     log.textContent=`存檔中 ${i+1}/${targets.length}：${zh(targets[i].RouteName)}`;
-    try{(await buildRecords(city,targets[i],$("#tdx-date").value)).forEach(rec=>{upsert(keepOwn(rec));ok++})}
+    try{(await buildRecords(city,targets[i],$("#tdx-date").value,$("#tdx-status").value)).forEach(rec=>{upsert(keepOwn(rec));ok++})}
     catch(e){fail="失敗："+e.message;break}
   }
   await saveLocal();$("#tdx-add").disabled=false;
@@ -533,7 +573,7 @@ const stopsText=d=>((d&&d.stops)||[]).map(s=>`${s.name},${s.lat},${s.lon}`).join
 const parseEvents=t=>t.split(/\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const m=/^([^,，]*)[,，](.*)$/.exec(l);return m?{date:m[1].trim(),text:m[2].trim()}:{date:"",text:l}}).filter(e=>e.text);
 const eventsText=a=>(a||[]).map(e=>`${e.date||""},${e.text}`).join("\n");
 function fillForm(r){
-  r=r||{};$("#m-id").value=r.id||"";$("#m-num").value=r.num||"";$("#m-city").value=r.city||"Taipei";$("#m-op").value=r.operator||"";$("#m-end").value=r.endDate||"";
+  r=r||{};$("#m-id").value=r.id||"";$("#m-num").value=r.num||"";$("#m-city").value=r.city||"Taipei";$("#m-op").value=r.operator||"";$("#m-end").value=r.endDate||"";$("#m-status").value=r.status||"stopped";$("#m-kind").value=r.kind||"";
   $("#m-from").value=r.from||"";$("#m-to").value=r.to||"";$("#m-reason").value=r.reason||"";$("#m-note").value=r.note||"";$("#m-ev").value=eventsText(r.events);
   [0,1].forEach(i=>{const d=(r.dirs||[])[i];$("#m-s"+i).value=stopsText(d);$("#sm"+i).textContent=(i?"返程":"去程")+"站點與座標（"+((d&&d.stops)||[]).length+" 站，點開編輯）";$("#d"+i).open=false});
   $("#m-del").hidden=!r.id;$("#editor-title").textContent=r.id?"編輯路線 "+r.num:"新增路線";
@@ -546,7 +586,7 @@ $("#mform").onsubmit=e=>{
     const city=$("#m-city").value,num=$("#m-num").value.trim();
     /* stop lists left untouched keep their original stops and TDX shape */
     const dirs=[0,1].map(i=>{const o=(old.dirs||[])[i];const txt=$("#m-s"+i).value.trim();const same=o&&stopsText(o)===txt;return{name:i?"返程":"去程",stops:same?(o.stops||[]):parseStops(txt),shape:same?(o.shape||[]):[]}}).filter(d=>d.stops.length||d.shape.length);
-    upsert(Object.assign({},old,{id:oldId||city+":"+num+":"+Date.now().toString(36),num,city,operator:$("#m-op").value.trim(),from:$("#m-from").value.trim(),to:$("#m-to").value.trim(),endDate:$("#m-end").value,reason:$("#m-reason").value.trim(),note:$("#m-note").value.trim(),events:parseEvents($("#m-ev").value),source:old.source||"manual",dirs}));
+    upsert(Object.assign({},old,{id:oldId||city+":"+num+":"+Date.now().toString(36),num,city,operator:$("#m-op").value.trim(),from:$("#m-from").value.trim(),to:$("#m-to").value.trim(),endDate:$("#m-end").value,status:$("#m-status").value,kind:$("#m-kind").value,reason:$("#m-reason").value.trim(),note:$("#m-note").value.trim(),events:parseEvents($("#m-ev").value),source:old.source||"manual",dirs}));
     saveLocal();$("#editor").close();toast("已儲存");
     if(!oldId)state.sel=null;
     renderPanel();drawMap();
@@ -577,6 +617,7 @@ $("#x-export").onclick=()=>{
 };
 $("#g-key").onchange=()=>{settings.gkey=$("#g-key").value.trim();saveSettings()};
 $("#g-type").onchange=e=>{settings.gtype=e.target.value;saveSettings();if(cur==="google"&&mapReady&&Maps.google.map)Maps.google.map.setMapTypeId(settings.gtype)};
+$("#o-layer").onchange=e=>{settings.layer=e.target.value;saveSettings();setBase("osm")};
 $("#x-new").onclick=()=>{$("#admin").close();openEditor()};
 
 /* ---------- owner lock (client-side) ---------- */
@@ -612,7 +653,7 @@ function tab(n){
   $$("[data-pane]").forEach(p=>p.hidden=p.dataset.pane!==(gated?"unlock":n));
 }
 function openAdmin(n){
-  $("#tdx-id").value=settings.tdxId;$("#tdx-secret").value=settings.tdxSecret;$("#g-key").value=settings.gkey;$("#g-type").value=settings.gtype||"roadmap";
+  $("#tdx-id").value=settings.tdxId;$("#tdx-secret").value=settings.tdxSecret;$("#g-key").value=settings.gkey;$("#g-type").value=settings.gtype||"roadmap";$("#o-layer").value=settings.layer||"osm";
   refreshUnlock();tab(n||"base");if(!dlg.open)dlg.showModal();
 }
 function openEditor(rec){
@@ -626,6 +667,25 @@ $("#b-osm").onclick=()=>setBase("osm");
 $("#b-google").onclick=()=>setBase("google");
 addEventListener("hashchange",()=>{const id=decodeURIComponent(location.hash.slice(1));if(id!==(state.sel||"")){state.sel=id&&getRoute(id)?id:null;state.dir=0;renderPanel();drawMap()}});
 addEventListener("resize",()=>{if(mapReady)Maps[cur].resize()});
+
+/* ---------- bottom sheet (phones): drag the grip up/down ---------- */
+const mq=matchMedia("(max-width:760px)"),sheet={h:0};
+const snaps=()=>[96,Math.round(innerHeight*.45),Math.round(innerHeight*.88)];
+function setSheet(h){sheet.h=h;$("#panel").style.setProperty("--sheet",h+"px")}
+const sheetPad=()=>mq.matches?sheet.h:0;
+(function(){
+  const g=$("#grip"),pn=$("#panel");let y0=0,h0=0,moved=0,on=false;
+  g.addEventListener("pointerdown",e=>{on=true;moved=0;y0=e.clientY;h0=sheet.h;g.setPointerCapture(e.pointerId);pn.classList.add("drag")});
+  g.addEventListener("pointermove",e=>{if(!on)return;moved=Math.max(moved,Math.abs(e.clientY-y0));setSheet(Math.min(innerHeight*.92,Math.max(80,h0+(y0-e.clientY))))});
+  const end=()=>{
+    if(!on)return;on=false;pn.classList.remove("drag");
+    const s=snaps();
+    if(moved<6){const i=s.findIndex(v=>Math.abs(v-h0)<20);setSheet(s[(i+1)%s.length]);return}
+    setSheet(s.reduce((a,v)=>Math.abs(v-sheet.h)<Math.abs(a-sheet.h)?v:a));
+  };
+  g.addEventListener("pointerup",end);g.addEventListener("pointercancel",end);
+  setSheet(snaps()[1]);
+})();
 
 /* ---------- boot ---------- */
 (async function(){
